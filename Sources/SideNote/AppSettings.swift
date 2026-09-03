@@ -1,0 +1,124 @@
+import Foundation
+import Observation
+
+/// Persisted user preferences with typed validation. Values written by hand or
+/// left over from an older build are clamped back into range on read, and every
+/// assignment is clamped before it reaches `UserDefaults`.
+@MainActor
+@Observable
+public final class AppSettings {
+    public enum Key {
+        public static let side = "panelSide"
+        public static let triggerWidth = "triggerWidth"
+        public static let revealDelay = "revealDelayMilliseconds"
+        public static let hideDelay = "hideDelayMilliseconds"
+        public static let panelWidth = "panelWidth"
+        public static let launchAtLogin = "launchAtLogin"
+    }
+
+    public static let defaultSide: PanelSide = .right
+    public static let triggerWidthRange: ClosedRange<Double> = 2...16
+    public static let defaultTriggerWidth: Double = 6
+    public static let revealDelayRange: ClosedRange<Double> = 0...1000
+    public static let defaultRevealDelay: Double = 120
+    public static let hideDelayRange: ClosedRange<Double> = 0...2000
+    public static let defaultHideDelay: Double = 400
+    public static let panelWidthRange: ClosedRange<Double> = 280...600
+    public static let defaultPanelWidth: Double = 380
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    /// Called after any change so the coordinator can re-place a visible panel.
+    @ObservationIgnored public var onChange: (() -> Void)?
+
+    // Storage is tracked by @Observable; the public accessors below clamp.
+    private var sideStorage: PanelSide
+    private var triggerWidthStorage: Double
+    private var revealDelayStorage: Double
+    private var hideDelayStorage: Double
+    private var panelWidthStorage: Double
+    private var launchAtLoginStorage: Bool
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        sideStorage = Self.readSide(defaults)
+        triggerWidthStorage = Self.read(defaults, Key.triggerWidth, Self.defaultTriggerWidth, Self.triggerWidthRange)
+        revealDelayStorage = Self.read(defaults, Key.revealDelay, Self.defaultRevealDelay, Self.revealDelayRange)
+        hideDelayStorage = Self.read(defaults, Key.hideDelay, Self.defaultHideDelay, Self.hideDelayRange)
+        panelWidthStorage = Self.read(defaults, Key.panelWidth, Self.defaultPanelWidth, Self.panelWidthRange)
+        launchAtLoginStorage = defaults.bool(forKey: Key.launchAtLogin)
+    }
+
+    public var side: PanelSide {
+        get { sideStorage }
+        set {
+            sideStorage = newValue
+            write(Key.side, newValue.rawValue)
+        }
+    }
+
+    public var triggerWidth: Double {
+        get { triggerWidthStorage }
+        set { triggerWidthStorage = store(newValue, Key.triggerWidth, Self.triggerWidthRange) }
+    }
+
+    public var revealDelayMilliseconds: Double {
+        get { revealDelayStorage }
+        set { revealDelayStorage = store(newValue, Key.revealDelay, Self.revealDelayRange) }
+    }
+
+    public var hideDelayMilliseconds: Double {
+        get { hideDelayStorage }
+        set { hideDelayStorage = store(newValue, Key.hideDelay, Self.hideDelayRange) }
+    }
+
+    public var panelWidth: Double {
+        get { panelWidthStorage }
+        set { panelWidthStorage = store(newValue, Key.panelWidth, Self.panelWidthRange) }
+    }
+
+    public var launchAtLogin: Bool {
+        get { launchAtLoginStorage }
+        set {
+            launchAtLoginStorage = newValue
+            write(Key.launchAtLogin, newValue)
+        }
+    }
+
+    public var revealDelay: TimeInterval { revealDelayMilliseconds / 1000 }
+    public var hideDelay: TimeInterval { hideDelayMilliseconds / 1000 }
+
+    /// Clamps, persists, notifies, and hands back the value to store.
+    private func store(_ value: Double, _ key: String, _ range: ClosedRange<Double>) -> Double {
+        let clamped = Self.clamp(value, range)
+        write(key, clamped)
+        return clamped
+    }
+
+    private func write(_ key: String, _ value: Any) {
+        defaults.set(value, forKey: key)
+        onChange?()
+    }
+
+    private static func clamp(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+        value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
+    }
+
+    private static func readSide(_ defaults: UserDefaults) -> PanelSide {
+        guard let raw = defaults.string(forKey: Key.side), let side = PanelSide(rawValue: raw) else {
+            return defaultSide
+        }
+        return side
+    }
+
+    private static func read(
+        _ defaults: UserDefaults,
+        _ key: String,
+        _ fallback: Double,
+        _ range: ClosedRange<Double>
+    ) -> Double {
+        guard let number = defaults.object(forKey: key) as? NSNumber,
+              number.doubleValue.isFinite else { return fallback }
+        return clamp(number.doubleValue, range)
+    }
+}
