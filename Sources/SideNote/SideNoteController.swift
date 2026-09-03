@@ -175,7 +175,7 @@ public final class SideNoteController {
             ?? ScreenSnapshot(frame: .zero)
         return PanelGeometry(
             side: settings.side,
-            screenFrame: screen.visibleFrame,
+            screen: screen,
             panelWidth: CGFloat(settings.panelWidth)
         )
     }
