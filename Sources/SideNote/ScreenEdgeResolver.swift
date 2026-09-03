@@ -37,9 +37,13 @@ public enum ScreenEdgeResolver {
     }
 
     /// `true` when no other display continues immediately beyond `side` of
-    /// `screens[index]`. Internal edges shared with a neighbouring display are
-    /// not eligible triggers.
-    public static func isExternalEdge(
+    /// `screens[index]` **at height `y`**.
+    ///
+    /// Eligibility is per-segment, not per-display: displays of different
+    /// heights or with a vertical offset share only part of an edge, and the
+    /// portion that is still outer must keep triggering.
+    public static func isEdgeExposed(
+        at y: CGFloat,
         of index: Int,
         in screens: [ScreenSnapshot],
         side: PanelSide
@@ -48,7 +52,8 @@ public enum ScreenEdgeResolver {
         let frame = screens[index].frame
         for (other, snapshot) in screens.enumerated() where other != index {
             let neighbour = snapshot.frame
-            guard neighbour.minY < frame.maxY, neighbour.maxY > frame.minY else { continue }
+            // Only a neighbour spanning this height can swallow the edge here.
+            guard neighbour.minY <= y, y < neighbour.maxY else { continue }
             switch side {
             case .left:
                 if neighbour.maxX >= frame.minX - adjacencyTolerance,
@@ -77,7 +82,7 @@ public enum ScreenEdgeResolver {
         for (index, snapshot) in screens.enumerated() {
             let zone = triggerZone(for: snapshot.frame, side: side, triggerWidth: triggerWidth)
             guard zone.contains(point) else { continue }
-            guard isExternalEdge(of: index, in: screens, side: side) else { continue }
+            guard isEdgeExposed(at: point.y, of: index, in: screens, side: side) else { continue }
             return index
         }
         return nil
