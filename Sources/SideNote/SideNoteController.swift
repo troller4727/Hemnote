@@ -75,7 +75,7 @@ public final class SideNoteController {
     }
 
     public func select(_ note: Note) {
-        dispatch(.selectNote(note.id))
+        dispatch(.selectNote(id: note.id, pinned: note.isPinned))
     }
 
     public func revealRail() {

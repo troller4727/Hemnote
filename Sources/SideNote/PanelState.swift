@@ -40,7 +40,9 @@ public enum PanelEvent: Equatable, Sendable {
     /// Menu command: show the rail without waiting for a pointer gesture.
     case revealNow
     case hideDelayElapsed
-    case selectNote(UUID)
+    /// `pinned` is the note's persisted flag, so a pinned note selected after a
+    /// relaunch comes back pinned and an unpinned one does not inherit the pin.
+    case selectNote(id: UUID, pinned: Bool)
     case togglePin
     case escapePressed
     case clickedOutside
@@ -114,10 +116,11 @@ public struct PanelStateMachine: Sendable {
                 return [.dismiss]
             }
 
-        case .selectNote(let id):
-            // Selecting while pinned keeps the panel pinned on the new note.
+        case .selectNote(let id, let pinned):
+            // The panel's pin state follows the selected note, never the note
+            // that happened to be open before it.
             revealArmed = false
-            state = state.isPinned ? .pinned(id) : .open(id)
+            state = pinned ? .pinned(id) : .open(id)
             return [.cancelReveal, .cancelHide, .present(expanded: true), .activateApp]
 
         case .togglePin:

@@ -16,7 +16,7 @@ final class PanelStateMachineTests: XCTestCase {
 
     private func open(_ id: UUID) -> PanelStateMachine {
         var machine = peeking()
-        machine.handle(.selectNote(id))
+        machine.handle(.selectNote(id: id, pinned: false))
         XCTAssertEqual(machine.state, .open(id))
         return machine
     }
@@ -70,7 +70,7 @@ final class PanelStateMachineTests: XCTestCase {
     func testSelectingATabOpensThatNoteAndActivatesTheApp() {
         var machine = peeking()
         XCTAssertEqual(
-            machine.handle(.selectNote(noteA)),
+            machine.handle(.selectNote(id: noteA, pinned: false)),
             [.cancelReveal, .cancelHide, .present(expanded: true), .activateApp]
         )
         XCTAssertEqual(machine.state, .open(noteA))
@@ -78,7 +78,7 @@ final class PanelStateMachineTests: XCTestCase {
 
     func testOnlyOneNoteIsEverSelected() {
         var machine = open(noteA)
-        machine.handle(.selectNote(noteB))
+        machine.handle(.selectNote(id: noteB, pinned: false))
         XCTAssertEqual(machine.state, .open(noteB))
         XCTAssertEqual(machine.state.selectedNoteID, noteB)
         XCTAssertNotEqual(machine.state.selectedNoteID, noteA)
@@ -108,11 +108,28 @@ final class PanelStateMachineTests: XCTestCase {
         XCTAssertEqual(machine.handle(.pointerLeftEverything), [.scheduleHide])
     }
 
-    func testSelectingAnotherTabWhilePinnedStaysPinned() {
+    func testSelectingAnUnpinnedNoteWhilePinnedDropsThePin() {
         var machine = open(noteA)
         machine.handle(.togglePin)
-        machine.handle(.selectNote(noteB))
+        XCTAssertEqual(machine.state, .pinned(noteA))
+        machine.handle(.selectNote(id: noteB, pinned: false))
+        XCTAssertEqual(machine.state, .open(noteB), "an unpinned note must not inherit the previous note's pin")
+        XCTAssertEqual(machine.handle(.pointerLeftEverything), [.scheduleHide])
+    }
+
+    func testSelectingANotePersistedAsPinnedComesBackPinned() {
+        var machine = peeking()
+        machine.handle(.selectNote(id: noteA, pinned: true))
+        XCTAssertEqual(machine.state, .pinned(noteA), "a note pinned before relaunch stays pinned when reselected")
+        XCTAssertEqual(machine.handle(.pointerLeftEverything), [], "a pinned note never schedules a hide")
+    }
+
+    func testSwitchingFromUnpinnedToPinnedNoteRestoresThePin() {
+        var machine = open(noteA)
+        machine.handle(.selectNote(id: noteB, pinned: true))
         XCTAssertEqual(machine.state, .pinned(noteB))
+        machine.handle(.selectNote(id: noteA, pinned: false))
+        XCTAssertEqual(machine.state, .open(noteA))
     }
 
     func testPinningIsIgnoredWithoutASelectedNote() {
@@ -201,7 +218,7 @@ extension PanelStateMachineTests {
     func testMenuCommandOnAnAlreadyVisiblePanelIsANoOp() {
         var machine = PanelStateMachine()
         machine.handle(.revealNow)
-        machine.handle(.selectNote(UUID()))
+        machine.handle(.selectNote(id: UUID(), pinned: false))
         let before = machine.state
         XCTAssertEqual(machine.handle(.revealNow), [])
         XCTAssertEqual(machine.state, before)
@@ -212,7 +229,7 @@ extension PanelStateMachineTests {
         machine.handle(.pointerEnteredTriggerZone)
         machine.handle(.revealNow)
         let id = UUID()
-        machine.handle(.selectNote(id))
+        machine.handle(.selectNote(id: id, pinned: false))
         machine.handle(.escapePressed)
         XCTAssertEqual(machine.handle(.revealDelayElapsed), [], "a stale reveal timer must not reopen the panel")
         XCTAssertEqual(machine.state, .hidden)
