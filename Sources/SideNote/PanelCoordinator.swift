@@ -46,6 +46,14 @@ public final class PanelCoordinator {
 
     public var isVisible: Bool { visibleFrame != nil }
 
+    /// Identity of the panel window while it is on screen. Clicks are matched
+    /// against this rather than against the frame, because another SideNote
+    /// window can overlap the panel.
+    public var panelWindowNumber: Int? {
+        guard let panel, panel.isVisible else { return nil }
+        return panel.windowNumber
+    }
+
     public func present(geometry: PanelGeometry, expanded shouldExpand: Bool) {
         let panel = makePanelIfNeeded()
         let target = geometry.visibleFrame(expanded: shouldExpand)

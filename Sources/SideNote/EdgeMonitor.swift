@@ -1,6 +1,55 @@
 import AppKit
 import Foundation
 
+/// Where a mouse-down came from. Window identity is only available for clicks
+/// delivered inside this app; another app's click arrives through a global
+/// monitor with no window to name.
+public enum ClickOrigin: Equatable, Sendable {
+    /// A local click, carrying `NSEvent.windowNumber` of the window it hit.
+    case localWindow(Int)
+    /// A global click delivered to another application.
+    case otherApplication
+}
+
+public enum ClickClassification: Equatable, Sendable {
+    case insidePanel
+    case outside
+}
+
+/// Decides whether a mouse-down should hide an unpinned panel.
+///
+/// A screen point cannot separate two overlapping windows of this app: the
+/// Settings window can sit on top of the panel, so a click landing in Settings
+/// still reads as "inside the panel" geometrically. Local clicks are therefore
+/// classified by window identity, which AppKit has already hit-tested.
+public enum ClickClassifier {
+    public static func classify(
+        origin: ClickOrigin,
+        at point: CGPoint,
+        panelWindowNumber: Int?,
+        panelFrame: CGRect?
+    ) -> ClickClassification {
+        switch origin {
+        case .localWindow(let number):
+            // AppKit delivered this click to exactly one window. If that window
+            // is not the panel - Settings, the menu bar extra, anything else -
+            // it is outside, however much the frames overlap. Geometry is not
+            // consulted for a match either: a click the panel received is in
+            // the panel even while its frame is mid-animation.
+            guard let panelWindowNumber, panelWindowNumber > 0, number == panelWindowNumber else {
+                return .outside
+            }
+            return .insidePanel
+
+        case .otherApplication:
+            // No window identity to go on, so fall back to geometry and stay
+            // conservative: a click over the panel does not hide it.
+            guard let panelFrame, panelFrame.contains(point) else { return .outside }
+            return .insidePanel
+        }
+    }
+}
+
 /// Global + local `NSEvent` monitors that turn raw pointer motion into
 /// `PanelEvent`s. Mouse-move and in-app key monitors need no protected
 /// permission: no Accessibility, Input Monitoring, or Screen Recording.
@@ -32,6 +81,8 @@ public final class EdgeMonitor {
     }
     /// Frame of the visible panel, or `nil` while hidden.
     public var panelFrameProvider: () -> CGRect? = { nil }
+    /// `NSWindow.windowNumber` of the visible panel, or `nil` while hidden.
+    public var panelWindowNumberProvider: () -> Int? = { nil }
     /// Escape is only swallowed when there is an unpinned panel to close.
     public var shouldHandleEscape: () -> Bool = { false }
     public var screensProvider: () -> [ScreenSnapshot] = {
@@ -63,12 +114,17 @@ public final class EdgeMonitor {
             return event
         })
         add(NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handleClick(at: NSEvent.mouseLocation) }
+            MainActor.assumeIsolated {
+                self?.handleClick(origin: .otherApplication, at: NSEvent.mouseLocation)
+            }
         })
         // Without a local pair, a click in another SideNote window - Settings,
         // or the menu bar extra - never counts as clicking outside the panel.
         add(NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
-            MainActor.assumeIsolated { self?.handleClick(at: NSEvent.mouseLocation) }
+            let windowNumber = event.windowNumber
+            MainActor.assumeIsolated {
+                self?.handleClick(origin: .localWindow(windowNumber), at: NSEvent.mouseLocation)
+            }
             return event
         })
         add(NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
@@ -96,10 +152,16 @@ public final class EdgeMonitor {
         update(for: NSEvent.mouseLocation)
     }
 
-    /// A click only counts as "outside" when it misses the visible panel, so
+    /// A click only counts as "outside" when it did not land in the panel, so
     /// typing in the editor or picking a tab never schedules a hide.
-    public func handleClick(at point: CGPoint) {
-        if let frame = panelFrameProvider(), frame.contains(point) { return }
+    public func handleClick(origin: ClickOrigin, at point: CGPoint) {
+        let classification = ClickClassifier.classify(
+            origin: origin,
+            at: point,
+            panelWindowNumber: panelWindowNumberProvider(),
+            panelFrame: panelFrameProvider()
+        )
+        guard classification == .outside else { return }
         onEvent?(.clickedOutside)
     }
 

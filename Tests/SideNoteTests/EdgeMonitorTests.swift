@@ -12,12 +12,14 @@ final class EdgeMonitorTests: XCTestCase {
     private var events: [PanelEvent] = []
     private var side: PanelSide = .right
     private var panelFrame: CGRect?
+    private var panelWindowNumber: Int?
 
     override func setUp() {
         super.setUp()
         events = []
         side = .right
         panelFrame = nil
+        panelWindowNumber = nil
         monitor = EdgeMonitor()
         let screens = [primary, neighbour]
         monitor.screensProvider = { screens }
@@ -25,6 +27,7 @@ final class EdgeMonitorTests: XCTestCase {
             EdgeMonitor.Configuration(side: self.side, triggerWidth: 6)
         }
         monitor.panelFrameProvider = { [unowned self] in self.panelFrame }
+        monitor.panelWindowNumberProvider = { [unowned self] in self.panelWindowNumber }
         monitor.onEvent = { [unowned self] in self.events.append($0) }
     }
 
@@ -92,37 +95,105 @@ final class EdgeMonitorTests: XCTestCase {
 
 // MARK: - Outside-click classification
 
+/// Geometry taken from the live repro: SideNote's Settings window opened on
+/// top of the visible panel, and a real click inside Settings was suppressed
+/// because the screen point also fell inside the panel's frame.
 extension EdgeMonitorTests {
-    func testClickInsideTheVisiblePanelIsNotAnOutsideClick() {
-        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
-        monitor.handleClick(at: CGPoint(x: 3100, y: 400))
+    private var overlappingPanelFrame: CGRect {
+        CGRect(x: 1328, y: -1038, width: 426, height: 1026)
+    }
+
+    private var pointInsideBothWindows: CGPoint {
+        CGPoint(x: 1500, y: -700)
+    }
+
+    private static let panelWindow = 4271
+    private static let settingsWindow = 4318
+
+    private func withVisiblePanel() {
+        panelFrame = overlappingPanelFrame
+        panelWindowNumber = Self.panelWindow
+    }
+
+    func testClickInAnOverlappingSideNoteWindowHidesThePanel() {
+        withVisiblePanel()
+        XCTAssertTrue(
+            overlappingPanelFrame.contains(pointInsideBothWindows),
+            "precondition: the click point really is inside the panel's frame"
+        )
+        monitor.handleClick(origin: .localWindow(Self.settingsWindow), at: pointInsideBothWindows)
+        XCTAssertEqual(
+            events,
+            [.clickedOutside],
+            "a click delivered to Settings is outside the panel however much the frames overlap"
+        )
+    }
+
+    func testClickDeliveredToThePanelWindowIsInside() {
+        withVisiblePanel()
+        monitor.handleClick(origin: .localWindow(Self.panelWindow), at: pointInsideBothWindows)
         XCTAssertEqual(events, [], "typing or picking a tab must never schedule a hide")
     }
 
-    func testClickInAnotherSideNoteWindowCountsAsOutside() {
-        // The Settings window is ours but is not the panel; before the local
-        // click monitor existed this click was invisible to the state machine.
-        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
-        monitor.handleClick(at: CGPoint(x: 800, y: 400))
+    func testClickInThePanelWindowIsInsideEvenWhileItsFrameLagsMidAnimation() {
+        withVisiblePanel()
+        // The animator's frame can trail the presented position; the window the
+        // event was delivered to is the authority.
+        monitor.handleClick(origin: .localWindow(Self.panelWindow), at: CGPoint(x: 10, y: 10))
+        XCTAssertEqual(events, [])
+    }
+
+    func testClickInAMenuOrWindowlessLocalEventIsOutside() {
+        withVisiblePanel()
+        monitor.handleClick(origin: .localWindow(0), at: pointInsideBothWindows)
         XCTAssertEqual(events, [.clickedOutside])
     }
 
-    func testClickJustOutsideThePanelEdgeCountsAsOutside() {
-        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
-        monitor.handleClick(at: CGPoint(x: 2999, y: 400))
-        XCTAssertEqual(events, [.clickedOutside])
-    }
-
-    func testClickWhileThePanelIsHiddenIsReportedAsOutside() {
+    func testLocalClickWhileThePanelIsHiddenIsOutside() {
         panelFrame = nil
-        monitor.handleClick(at: CGPoint(x: 700, y: 400))
+        panelWindowNumber = nil
+        monitor.handleClick(origin: .localWindow(Self.settingsWindow), at: pointInsideBothWindows)
+        XCTAssertEqual(events, [.clickedOutside])
+    }
+
+    func testLocalClickIsNeverInsideWhenNoPanelWindowIsKnown() {
+        panelFrame = overlappingPanelFrame
+        panelWindowNumber = nil
+        monitor.handleClick(origin: .localWindow(Self.panelWindow), at: pointInsideBothWindows)
+        XCTAssertEqual(events, [.clickedOutside], "a frame alone must not vouch for a window")
+    }
+
+    // MARK: Clicks from other applications
+
+    func testAnotherAppsClickOverThePanelIsTreatedConservatively() {
+        withVisiblePanel()
+        monitor.handleClick(origin: .otherApplication, at: pointInsideBothWindows)
+        XCTAssertEqual(events, [], "window identity is unavailable, so do not hide on an overlap")
+    }
+
+    func testAnotherAppsClickAwayFromThePanelHidesIt() {
+        withVisiblePanel()
+        monitor.handleClick(origin: .otherApplication, at: CGPoint(x: 200, y: -700))
+        XCTAssertEqual(events, [.clickedOutside])
+    }
+
+    func testAnotherAppsClickJustOutsideThePanelEdgeHidesIt() {
+        withVisiblePanel()
+        monitor.handleClick(origin: .otherApplication, at: CGPoint(x: 1327, y: -700))
+        XCTAssertEqual(events, [.clickedOutside])
+    }
+
+    func testAnotherAppsClickWhileThePanelIsHiddenIsOutside() {
+        panelFrame = nil
+        panelWindowNumber = nil
+        monitor.handleClick(origin: .otherApplication, at: CGPoint(x: 700, y: 400))
         XCTAssertEqual(events, [.clickedOutside])
     }
 
     func testOutsideClicksAreNotDeduplicatedLikePointerZones() {
-        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
-        monitor.handleClick(at: CGPoint(x: 800, y: 400))
-        monitor.handleClick(at: CGPoint(x: 810, y: 410))
+        withVisiblePanel()
+        monitor.handleClick(origin: .localWindow(Self.settingsWindow), at: pointInsideBothWindows)
+        monitor.handleClick(origin: .localWindow(Self.settingsWindow), at: pointInsideBothWindows)
         XCTAssertEqual(events, [.clickedOutside, .clickedOutside])
     }
 }

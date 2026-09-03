@@ -44,6 +44,21 @@ final class PanelWindowTests: XCTestCase {
         XCTAssertNotNil(panel.firstResponder)
     }
 
+    /// Click classification keys off this number, so it must be real and unique.
+    @MainActor
+    func testOnScreenPanelsHaveDistinctNonZeroWindowNumbers() {
+        let panel = makePanel()
+        let other = makePanel()
+        defer {
+            panel.orderOut(nil)
+            other.orderOut(nil)
+        }
+        panel.orderFrontRegardless()
+        other.orderFrontRegardless()
+        XCTAssertGreaterThan(panel.windowNumber, 0)
+        XCTAssertNotEqual(panel.windowNumber, other.windowNumber, "overlapping windows must be distinguishable")
+    }
+
     func testPanelKeepsTheNonActivatingStyleSoPeekingDoesNotActivateTheApp() {
         XCTAssertTrue(makePanel().styleMask.contains(.nonactivatingPanel))
     }

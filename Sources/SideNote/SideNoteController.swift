@@ -39,6 +39,7 @@ public final class SideNoteController {
 
         monitor.onEvent = { [weak self] event in self?.dispatch(event) }
         monitor.panelFrameProvider = { [weak self] in self?.coordinator?.visibleFrame }
+        monitor.panelWindowNumberProvider = { [weak self] in self?.coordinator?.panelWindowNumber }
         monitor.shouldHandleEscape = { [weak self] in
             guard let self else { return false }
             return self.state.isVisible && !self.state.isPinned
