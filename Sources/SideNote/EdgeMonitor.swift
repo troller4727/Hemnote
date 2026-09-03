@@ -63,7 +63,13 @@ public final class EdgeMonitor {
             return event
         })
         add(NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onEvent?(.clickedOutside) }
+            MainActor.assumeIsolated { self?.handleClick(at: NSEvent.mouseLocation) }
+        })
+        // Without a local pair, a click in another SideNote window - Settings,
+        // or the menu bar extra - never counts as clicking outside the panel.
+        add(NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleClick(at: NSEvent.mouseLocation) }
+            return event
         })
         add(NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard event.keyCode == 53 else { return event } // Escape
@@ -88,6 +94,13 @@ public final class EdgeMonitor {
 
     private func pointerMoved() {
         update(for: NSEvent.mouseLocation)
+    }
+
+    /// A click only counts as "outside" when it misses the visible panel, so
+    /// typing in the editor or picking a tab never schedules a hide.
+    public func handleClick(at point: CGPoint) {
+        if let frame = panelFrameProvider(), frame.contains(point) { return }
+        onEvent?(.clickedOutside)
     }
 
     /// Exposed for tests: classify a pointer location and emit on change.

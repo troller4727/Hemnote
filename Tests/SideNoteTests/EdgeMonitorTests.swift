@@ -89,3 +89,40 @@ final class EdgeMonitorTests: XCTestCase {
         XCTAssertFalse(monitor.isRunning)
     }
 }
+
+// MARK: - Outside-click classification
+
+extension EdgeMonitorTests {
+    func testClickInsideTheVisiblePanelIsNotAnOutsideClick() {
+        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
+        monitor.handleClick(at: CGPoint(x: 3100, y: 400))
+        XCTAssertEqual(events, [], "typing or picking a tab must never schedule a hide")
+    }
+
+    func testClickInAnotherSideNoteWindowCountsAsOutside() {
+        // The Settings window is ours but is not the panel; before the local
+        // click monitor existed this click was invisible to the state machine.
+        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
+        monitor.handleClick(at: CGPoint(x: 800, y: 400))
+        XCTAssertEqual(events, [.clickedOutside])
+    }
+
+    func testClickJustOutsideThePanelEdgeCountsAsOutside() {
+        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
+        monitor.handleClick(at: CGPoint(x: 2999, y: 400))
+        XCTAssertEqual(events, [.clickedOutside])
+    }
+
+    func testClickWhileThePanelIsHiddenIsReportedAsOutside() {
+        panelFrame = nil
+        monitor.handleClick(at: CGPoint(x: 700, y: 400))
+        XCTAssertEqual(events, [.clickedOutside])
+    }
+
+    func testOutsideClicksAreNotDeduplicatedLikePointerZones() {
+        panelFrame = CGRect(x: 3000, y: 100, width: 426, height: 800)
+        monitor.handleClick(at: CGPoint(x: 800, y: 400))
+        monitor.handleClick(at: CGPoint(x: 810, y: 410))
+        XCTAssertEqual(events, [.clickedOutside, .clickedOutside])
+    }
+}
