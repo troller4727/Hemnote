@@ -20,10 +20,10 @@ public final class SideNoteController {
     @ObservationIgnored private var coordinator: PanelCoordinator?
     @ObservationIgnored private var revealWork: DispatchWorkItem?
     @ObservationIgnored private var hideWork: DispatchWorkItem?
-    /// Rail placement while a drag is in flight, before it is persisted. The
-    /// live value wins over the stored one so the windows follow the pointer
-    /// without a settings write per frame.
-    @ObservationIgnored private var draggedRailPosition: Double?
+    /// The one tab being dragged and where it is right now, before the drop is
+    /// persisted. The live value wins over the stored one so the window follows
+    /// the pointer without a settings write per frame.
+    @ObservationIgnored private var draggedTab: (id: UUID, position: Double)?
 
     public init(settings: AppSettings, store: NoteStore) {
         self.settings = settings
@@ -39,7 +39,7 @@ public final class SideNoteController {
         // ponytail: app-lifetime singleton, break the cycle only if SideNote
         // ever needs to tear the controller down at runtime.
         let coordinator = PanelCoordinator(
-            rail: RailView(controller: self),
+            tab: { [unowned self] id in AnyView(NoteTabView(controller: self, noteID: id)) },
             card: NoteCardHostView(controller: self)
         )
         self.coordinator = coordinator
@@ -79,11 +79,33 @@ public final class SideNoteController {
     public func newNote() {
         guard let note = try? store.createNote() else { return }
         reload()
+        // A new note lands on its default row - one tab below the last default
+        // one - nudged clear if a dragged tab already sits there. Recording it
+        // now keeps the placement put when the note count changes later, and
+        // moves no existing tab.
+        let geometry = geometry
+        let index = notes.firstIndex { $0.id == note.id } ?? max(notes.count - 1, 0)
+        settings.setTabPosition(
+            geometry.resolvedTabPosition(
+                geometry.defaultTabPosition(index: index),
+                avoiding: placements.filter { $0.id != note.id }.map(\.position)
+            ),
+            for: note.id
+        )
         select(note)
     }
 
+    /// Opens `note`, whatever is on screen now. Used by the menu bar and by a
+    /// freshly created note.
     public func select(_ note: Note) {
         dispatch(.selectNote(id: note.id, pinned: note.isPinned))
+    }
+
+    /// A click on `note`'s tab: opens it, or closes just the card when that
+    /// note's card is already the one showing. The note's stored pin flag is
+    /// never touched, so reopening restores it exactly.
+    public func tabClicked(_ note: Note) {
+        dispatch(.toggleNote(id: note.id, pinned: note.isPinned))
     }
 
     public func revealRail() {
@@ -101,6 +123,8 @@ public final class SideNoteController {
         let id = note.id
         try? store.delete(note)
         reload()
+        // Forget the placement too, so the dictionary never outlives its notes.
+        settings.setTabPosition(nil, for: id)
         dispatch(.noteDeleted(id))
         // Deleting a note that was not selected still shortens the tab stack
         // and moves every tab below it, so the windows have to be re-placed.
@@ -125,35 +149,64 @@ public final class SideNoteController {
         refreshPlacement()
     }
 
-    // MARK: - Rail placement
+    // MARK: - Tab placement
 
-    /// Where the rail sits vertically: the in-flight drag if there is one,
-    /// otherwise the persisted setting.
-    public var railPosition: Double {
-        draggedRailPosition ?? settings.railPosition
+    /// Where every tab sits, in note order: the in-flight drag for the tab being
+    /// moved, the stored placement for a tab that has been dropped before, and
+    /// the deterministic default layout for one that never has.
+    ///
+    /// ponytail: rebuilt per call, O(notes). Cache it against a note-list
+    /// revision if a drag frame ever shows up in a profile.
+    public var placements: [TabPlacement] {
+        let geometry = geometry
+        return notes.enumerated().map { index, note in
+            TabPlacement(id: note.id, position: position(of: note, at: index, in: geometry))
+        }
     }
 
-    /// Move the rail - and the open card with it - to `position` right now.
-    /// Nothing is persisted until `commitRailPosition()`.
-    public func moveRail(to position: Double) {
-        draggedRailPosition = PanelGeometry.clampRailPosition(position)
+    /// Where one note's tab sits right now.
+    public func tabPosition(for note: Note) -> Double {
+        position(of: note, at: notes.firstIndex { $0.id == note.id } ?? 0, in: geometry)
+    }
+
+    private func position(of note: Note, at index: Int, in geometry: PanelGeometry) -> Double {
+        if let draggedTab, draggedTab.id == note.id { return draggedTab.position }
+        return settings.tabPosition(for: note.id) ?? geometry.defaultTabPosition(index: index)
+    }
+
+    /// Placement of the open note's tab, or `nil` when no card is showing.
+    public var selectedTabPosition: Double? {
+        guard let note = selectedNote else { return nil }
+        return tabPosition(for: note)
+    }
+
+    /// Move `note`'s tab - and nothing else - to `position` right now. The open
+    /// card comes along only when it is this note's card. Nothing is persisted
+    /// until `commitTabPosition(for:)`.
+    public func moveTab(_ note: Note, to position: Double) {
+        draggedTab = (note.id, PanelGeometry.clampPosition(position))
         guard state.isVisible else { return }
         coordinator?.reposition(
             geometry: geometry,
-            selectedIndex: state.isExpanded ? selectedIndex : nil
+            tabs: placements,
+            selected: state.selectedNoteID == note.id ? selectedTabPosition : nil
         )
     }
 
-    /// End of a drag: store the placement so it survives relaunch.
-    public func commitRailPosition() {
-        guard let position = draggedRailPosition else { return }
-        draggedRailPosition = nil
-        settings.railPosition = position
+    /// End of a drag: store where the tab was dropped so it survives relaunch,
+    /// nudged clear of another tab it would otherwise hide under while there is
+    /// still room on the edge. Only the dropped tab moves.
+    public func commitTabPosition(for note: Note) {
+        guard let dragged = draggedTab, dragged.id == note.id else { return }
+        draggedTab = nil
+        let others = placements.filter { $0.id != note.id }.map(\.position)
+        settings.setTabPosition(geometry.resolvedTabPosition(dragged.position, avoiding: others), for: note.id)
     }
 
-    /// Reorder driven by the rail's own drag gesture, which replaced the
-    /// `List` row drag when the whole rail became draggable.
-    public func moveTab(at index: Int, draggedBy dy: CGFloat) {
+    /// Reorder driven by the tab's own `Option`-drag, which replaced the `List`
+    /// row drag when the tabs became draggable.
+    public func reorderTab(_ note: Note, draggedBy dy: CGFloat) {
+        guard let index = notes.firstIndex(where: { $0.id == note.id }) else { return }
         let row = PanelGeometry.reorderRow(from: index, draggedBy: dy, count: notes.count)
         guard row != index else { return }
         move(fromOffsets: IndexSet(integer: index), toOffset: PanelGeometry.moveOffset(from: index, to: row))
@@ -162,13 +215,6 @@ public final class SideNoteController {
     public var selectedNote: Note? {
         guard let id = state.selectedNoteID else { return nil }
         return notes.first { $0.id == id }
-    }
-
-    /// Row the selected note occupies in the tab stack, or `nil` when the card
-    /// is not showing. The card is aligned to this tab.
-    public var selectedIndex: Int? {
-        guard let id = state.selectedNoteID else { return nil }
-        return notes.firstIndex { $0.id == id }
     }
 
     /// Re-place whatever is on screen after the note list changed underneath it.
@@ -209,7 +255,8 @@ public final class SideNoteController {
                 if geometry.hasPeekContent {
                     coordinator?.present(
                         geometry: geometry,
-                        selectedIndex: expanded ? selectedIndex : nil
+                        tabs: placements,
+                        selected: expanded ? selectedTabPosition : nil
                     )
                 } else {
                     coordinator?.dismiss(geometry: geometry)
@@ -249,7 +296,7 @@ public final class SideNoteController {
             cardWidth: CGFloat(settings.panelWidth),
             cardHeight: CGFloat(settings.cardHeight),
             noteCount: notes.count,
-            railPosition: railPosition
+            railPosition: settings.railPosition
         )
     }
 

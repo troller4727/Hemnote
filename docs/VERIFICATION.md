@@ -2,7 +2,9 @@
 
 Environment: macOS 26.6.2 (25G83), Xcode 26.6 (17F113), Swift 6.3.3,
 XcodeGen 2.46.0. Branch `macos-hover-notes`, then
-`sidenote-rail-position-claude` for the draggable rail placement.
+`sidenote-rail-position-claude` for the draggable rail placement, then
+`sidenote-independent-tabs-claude` for independent per-tab placement, the
+tab-click toggle, and the evenly rounded card.
 
 ## Automated — completed
 
@@ -12,7 +14,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 257 tests, 0 failures (226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 290 tests, 0 failures (257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -20,13 +22,13 @@ All commands run from a clean checkout of this worktree.
 
 | Required coverage | Suite | Tests |
 | --- | --- | --- |
-| Left and right visible/hidden rail geometry | `PanelGeometryTests` | 27 |
-| Card alignment to the selected tab, clamping, and mirroring | `PanelCardGeometryTests` | 16 |
+| Left and right visible/hidden tab-window geometry | `PanelGeometryTests` | 24 |
+| Card alignment to the selected tab, clamping, and mirroring | `PanelCardGeometryTests` | 23 |
 | Pure Markdown insertion transformations and caret rules | `MarkdownEditingTests` | 20 |
 | The insertion bridge onto the live `NSTextView` | `BodyTextViewBoxTests` | 7 |
 | The editor delegate follows the newly selected note's binding | `MarkdownTextViewCoordinatorTests` | 1 |
 | The tab label is derived, not a stored truncation | `NoteTabTitleTests` | 6 |
-| Peek height for zero/one/many notes, top anchor, usable-height cap and scroll | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testAFewNotesPeekAtTheirCombinedHeight`, `testManyNotesCapThePeekToTheUsableHeightAndScroll`, `testPeekIsTopAnchoredInsideTheUsableFrame`, `testACappedPeekStillClearsTheMenuBarAndDock`, `testPeekingMirrorsAcrossSides` |
+| One window per tab for zero/one/many notes, the default layout's top anchor, and the spread that replaced the scrolling cap | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testATabWindowIsExactlyOneTab`, `testTheDefaultLayoutIsTheOldStackedRail`, `testMoreNotesThanFitSpreadInsteadOfPilingUp`, `testEveryDefaultTabStaysInsideTheUsableBox`, `testPeekingMirrorsAcrossSides` |
 | Markdown block parsing | `MarkdownParserTests` | 24 |
 | Notes open in `편집` so typing works at once | `NoteEditorModeTests` | 6 |
 | The body editor survives a tab switch instead of being rebuilt | `NoteEditorFocusTests` | 1 |
@@ -34,27 +36,43 @@ All commands run from a clean checkout of this worktree.
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
 | External-vs-internal multi-display edge classification | `ScreenEdgeResolverTests`, `EdgeMonitorTests` | 17 + 19 |
-| Settings persistence, invalid-value fallback, and card-height defaults | `AppSettingsTests` | 16 |
+| Settings persistence, invalid-value fallback, card-height defaults, and per-tab placements | `AppSettingsTests` | 26 |
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
-| Rail placement at top/middle/bottom, clamping, zero-slack, drag and reorder arithmetic, display changes | `RailPositionTests` | 22 |
-| The card follows the moved rail and stays clamped | `PanelCardGeometryTests` | `testTheCardFollowsTheRailToEveryPlacement`, `testMovingTheRailMovesTheOpenCardByTheSameAmount`, `testTheCardStaysInsideTheUsableFrameHoweverTheRailIsPlaced`, `testATallCardOnABottomPlacedRailIsPushedUpNotShrunk`, `testAMovedRailDoesNotMoveTheCardSideways` |
+| Tab placement at top/middle/bottom, clamping, zero-slack, drag and reorder arithmetic, display changes, the legacy fallback layout, and drop resolution | `TabPositionTests` | 36 |
+| The card follows its own moved tab and stays clamped | `PanelCardGeometryTests` | `testTheCardLandsOnItsTabAtEveryPlacement`, `testTheCardIgnoresEveryTabButTheSelectedOne`, `testTheCardFollowsTheDefaultLayoutToEveryRailPlacement`, `testMovingATabMovesItsOpenCardByTheSameAmount`, `testTheCardStaysInsideTheUsableFrameHoweverTheTabIsPlaced`, `testATallCardOnABottomPlacedTabIsPushedUpNotShrunk`, `testAMovedTabDoesNotMoveTheCardSideways` |
+| The tab-click toggle, from `open` and from `pinned` | `PanelStateMachineTests` | `testClickingATabOpensItsNote`, `testClickingTheOpenTabAgainClosesOnlyTheCard`, `testClickingTheClosedTabAThirdTimeOpensItAgain`, `testClickingAPinnedTabClosesTheCardAndReopensItStillPinned`, `testClickingADifferentTabSwitchesTheOneCardInsteadOfClosingIt`, `testClickingADifferentTabWhilePinnedFollowsThatNotesOwnPin`, `testClickingATabWhilePeekingOpensRatherThanCloses`, `testTheMenuCommandOpensAnAlreadyOpenNoteInsteadOfClosingIt`, `testAClosedCardStillHidesAfterThePointerLeaves` |
 | Rail-position persistence, default, and invalid-value fallback | `AppSettingsTests` | `testRailPositionIsClampedToTheNormalizedRange`, `testAnOutOfRangeStoredRailPositionIsClampedOnRead`, `testAnOlderDefaultsDomainKeepsTheRailAtTheTop`, `testChangingTheRailPositionNotifiesObserversWithTheStoredValue`, `testValuesPersistAcrossInstances` |
 
-Suite totals: `AppSettingsTests` 16, `BodyTextViewBoxTests` 7,
+Suite totals: `AppSettingsTests` 26, `BodyTextViewBoxTests` 7,
 `ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownEditingTests` 20,
 `MarkdownParserTests` 24, `MarkdownTextViewCoordinatorTests` 1,
 `NoteEditorFocusTests` 1, `NoteEditorModeTests` 6,
-`NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 21,
-`PanelGeometryTests` 27, `PanelStateMachineTests` 28, `PanelWindowTests` 6,
-`PresentationFenceTests` 5, `RailPositionTests` 22,
-`ScreenEdgeResolverTests` 17. Total 257, up from 226 before the draggable rail
-placement and 173 before the compact-card change.
+`NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 23,
+`PanelGeometryTests` 24, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
+`PresentationFenceTests` 5, `TabPositionTests` 36,
+`ScreenEdgeResolverTests` 17. Total 290, up from 257 before independent tab
+placement, 226 before the draggable rail placement, and 173 before the
+compact-card change.
 
-The draggable rail added tests only; no pre-existing assertion was weakened. The
-one existing test that had to change is `PanelCardGeometryTests`'
-`testTheCardFollowsTheRailToEveryPlacement`, which is new, and every other
-pre-existing geometry test still passes unchanged because the default rail
-position is `0` — exactly the top anchor those tests already pinned.
+Independent tab placement is the first change here that could not be additive:
+the single rail window it replaces no longer exists, so `railVisibleFrame`,
+`railHiddenFrame`, `railTopY`, `peekHeight`, `peekScrolls` and
+`cardVisibleFrame(selectedIndex:)` are gone and every assertion phrased in terms
+of them had to be rephrased in terms of `tabVisibleFrame(position:)` and
+`cardVisibleFrame(tabPosition:)`. No assertion was weakened in the move: the
+default layout is the old rail tab for tab, so each rewritten test pins the same
+pixel it pinned before, and `testTheDefaultLayoutIsTheOldStackedRail` and
+`testTheDefaultLayoutReproducesTheOldRailExactly` were added to state that
+equivalence directly rather than leave it implied. Two suites were renamed:
+`RailPositionTests` → `TabPositionTests`, and `RailView.swift` → `NoteTabView.swift`.
+
+Two test premises changed with the geometry rather than the behavior, and are
+worth naming: a tab window is now `tabHeight` (94 pt) rather than `tabPitch`
+(100 pt) tall, so the card-follows-its-tab tests use a 94 pt card to stay clear
+of the bottom clamp; and `tabPosition(draggedBy: .infinity)` falls back to the
+default position rather than clamping to `1`, which is the pre-existing
+non-finite rule, so `testABrokenDragDistanceCannotStrandATab` asserts both that
+and the `1e300` case that does clamp.
 
 Only the assertions that pinned the *replaced* behavior changed:
 `PanelGeometryTests` lost `testTheExpandedEditorKeepsTheFullUsableHeight` and
@@ -432,3 +450,122 @@ The user's already-running SideNote process stayed alive throughout, and the
 user's `~/Library/Application Support/SideNote` directory was neither read nor
 written. The test process, defaults domain, and temporary store were removed
 afterward.
+
+## Independent tab placement, the tab toggle, and the even card corners
+
+Added on `sidenote-independent-tabs-claude` from `48d5beb`. Three user-visible
+changes: a vertical drag moves only the pressed tab, clicking an open tab again
+closes just its card, and the card is rounded evenly on all four corners.
+
+### Proven automatically
+
+| Claim | Evidence |
+| --- | --- |
+| A tab's frame depends on its own position and nothing else — dragging one tab cannot shift another | `TabPositionTests.testOneTabsFrameDependsOnNothingButItsOwnPosition` (four note counts × three positions), and `AppSettingsTests.testStoringOneTabsPositionLeavesEveryOtherAlone` |
+| A tab's travel no longer shrinks as notes are added | `testTheTravelIsTheSameNoMatterHowManyNotesExist` |
+| Top, middle and bottom land where they should, and a tab never leaves the usable box | `testTopMiddleAndBottomLandWhereTheyShould`, `testATabMovesDownAsItsPositionGrows`, `testATabNeverLeavesTheUsableBox` (three screen shapes × both edges × five positions) |
+| The drag arithmetic is a fraction of the slack, clamped at both ends, and degrades to zero with no room | `testDraggingDownIncreasesThePositionByTheFractionOfTheSlack`, `testADragPastEitherEndStopsAtTheEnd`, `testADragWithNoSlackKeepsThePositionItStartedFrom`, `testAScreenTooShortForOneTabLeavesNoRoomToMove` |
+| A broken or out-of-range value never reaches a frame | `testAnOutOfRangeOrBrokenPositionIsClampedBeforeItReachesAFrame`, `testABrokenDragDistanceCannotStrandATab`, `testResolutionCannotBeBrokenByAJunkPosition`, plus the `AppSettings` read/write clamps |
+| A stored placement means the same thing on another display | `testAStoredPositionStaysProportionalOnADifferentDisplay`, `testTheSameDragCoversTheSameFractionOnAnyDisplay`, `testABottomDockShrinksTheTravelWithoutChangingTheFraction` |
+| Existing notes get deterministic, legacy-compatible starting positions | `testTheDefaultLayoutReproducesTheOldRailExactly` recomputes the old `railTopY - index * tabPitch` from first principles for three screen shapes × three rail anchors × four rows and asserts the new frames land on it. `PanelGeometryTests.testTheDefaultLayoutIsTheOldStackedRail` pins the same thing as one-pitch spacing from a top anchor |
+| The fallback is deterministic and index-clamped | `testTheDefaultLayoutIsDeterministic`, `testAnOutOfRangeIndexIsClampedToTheNotesThatExist`, `testASingleNoteInheritsTheRailPlacementItself` |
+| Past the point the old rail scrolled, tabs spread instead of piling up unreachably | `testMoreNotesThanFitSpreadOverTheWholeTravel`, `PanelGeometryTests.testMoreNotesThanFitSpreadInsteadOfPilingUp`, `testEveryDefaultTabStaysInsideTheUsableBox` |
+| A dropped tab stays reachable where room permits, and only the dropped tab moves | `testADropDirectlyOnAnotherTabIsNudgedClearOfIt` (asserts the resulting frames are at least `minimumTabExposure` apart), `testANearMissIsNudgedToTheNearestFreeSideNotAcrossTheStack`, `testADropBetweenTwoTightNeighboursFindsRoomBeyondThem`, `testAResolvedDropStaysInsideTheUsableBox`, `testResolutionIsDeterministicAndSymmetricalOnATie` |
+| A drop on free room is honoured exactly, and so is one on a packed edge | `testADropOnEmptyRoomStaysExactlyWhereItLanded`, `testADropOnACompletelyFullEdgeIsLeftWhereItLanded` |
+| The card follows only its own tab | `PanelCardGeometryTests.testTheCardLandsOnItsTabAtEveryPlacement`, `testTheCardIgnoresEveryTabButTheSelectedOne`, plus the four pre-existing clamp/mirror rows |
+| Placements persist, survive a relaunch, and are pruned with the note | `AppSettingsTests.testATabPositionSurvivesARelaunch`, `testDeletingANotesPositionForgetsOnlyThatNote`, `testForgettingAPositionThatWasNeverStoredWritesNothing` |
+| Storage is migration-safe | `testAnOlderDefaultsDomainHasNoTabPositions` — no `tabPositions` key, every note falls back to the default layout, the old `railPosition` is *kept* rather than discarded, and the other settings are untouched. `testABrokenStoredEntryIsDroppedWithoutLosingTheRest` drops a non-numeric, a `NaN`, a non-UUID key and an out-of-range value without losing the good entry |
+| Clicking the open tab closes only its card and reopens it | `PanelStateMachineTests.testClickingTheOpenTabAgainClosesOnlyTheCard` (asserts `.present(expanded: false)`, not `.dismiss`), `testClickingTheClosedTabAThirdTimeOpensItAgain` |
+| The toggle works from `pinned` without corrupting the persisted pin | `testClickingAPinnedTabClosesTheCardAndReopensItStillPinned`. The machine has no path that writes `Note.isPinned`; only `SideNoteController.togglePin()` calls `NoteStore.setPinned` |
+| Clicking a different tab still switches the one card | `testClickingADifferentTabSwitchesTheOneCardInsteadOfClosingIt`, `testClickingADifferentTabWhilePinnedFollowsThatNotesOwnPin`, `testOnlyOneNoteIsEverSelected` |
+| The menu-bar command opens rather than toggles | `testTheMenuCommandOpensAnAlreadyOpenNoteInsteadOfClosingIt` — the menu dispatches `.selectNote`, the tab dispatches `.toggleNote` |
+| A closed card still hides on the ordinary delay | `testAClosedCardStillHidesAfterThePointerLeaves` |
+| Every window is still shrink-wrapped | `PanelGeometryTests.testATabWindowIsExactlyOneTab` (`railWidth` × `tabHeight`, four note counts × both edges), and `PanelCardGeometryTests.testTheShrinkWrappedWindowsCoverLessThanTheirBoundingUnion` now sums all twelve tab windows plus the card against their bounding union |
+| Hiding a tab from wherever it sits is a pure horizontal translation | `testOffEdgeMovesOnlyTheHorizontalOrigin`, `testHiddenAndVisibleTabsShareSizeSoTheSlideIsPureTranslation` |
+
+### Deliberate design decisions
+
+- **One `NSPanel` per tab, not a full-height rail.** Independent placement means
+  the tabs no longer form a contiguous block, so any single window holding them
+  would have to span from the topmost to the bottommost tab. The transparent room
+  between them would swallow every click meant for the app underneath — exactly
+  the regression the shrink-wrapped peek exists to prevent. Each tab is therefore
+  a `railWidth` × `tabHeight` panel of its own, and the card is a further one.
+  With no notes there are no windows at all.
+- **Placements live in `UserDefaults`, not in the note.** A new SwiftData field
+  would mean migrating the user's on-disk `SideNote.store`; a `tabPositions`
+  dictionary keyed by note id means an older defaults domain simply has no key
+  and every note reads back the default layout. Nothing is migrated and the store
+  is never opened. Entries are validated one at a time so a hand-edited domain
+  cannot strand a tab off screen and one bad entry cannot discard the rest.
+- **`railPosition` is kept and still read.** It is no longer written by anything,
+  but it anchors the fallback layout, so a user who had already dragged the whole
+  rail down finds their tabs exactly where they left them rather than back at the
+  top. Preserving the setting was cheaper than discarding it.
+- **The fallback spreads past the point the old rail scrolled.** Separate windows
+  cannot scroll. Clamping instead would pile every overflowing tab at position
+  `1`, stacked exactly on top of each other where none of them can be clicked.
+  The even spread keeps them all reachable and is still deterministic.
+- **Drop resolution runs at drop, not per frame.** Nudging during the drag would
+  fight the pointer. `resolvedTabPosition` is a pure function of the drop and the
+  other tabs' positions, so it is unit-testable without a window, and it moves
+  only the tab that was dropped. It is an O(tabs²) scan, marked as such.
+- **The toggle is a distinct event.** `PanelStateMachine` has both `.selectNote`
+  (always opens) and `.toggleNote` (opens, or closes just the card). Making
+  `.selectNote` itself a toggle would have made the menu-bar `노트 열기` command
+  close a note the user asked to open.
+- **Closing the card does not write the pin.** The transition sets the panel to
+  `.peeking` and touches nothing on the note, so the stored `isPinned` flag is
+  the same before and after and the next click restores `.pinned`.
+- **One gesture, three outcomes — unchanged.** `TabDrag` still decides once, at
+  3 points of travel, between click / move / `Option`-reorder, and still measures
+  against `NSEvent.mouseLocation` because the tab window moves under the pointer
+  and `DragGesture.translation` would collapse toward zero.
+- **Known consequence: the gaps between separated tabs are real screen.** Moving
+  the pointer from one tab to another that is not adjacent now crosses screen
+  that belongs to the app underneath, so `EdgeMonitor` reports the pointer as
+  having left and arms the hide. That is the same 400 ms delayed hide that
+  re-entry cancels, so an ordinary move between tabs is unaffected; a slow one
+  across a wide gap can hide the tabs. Closing that gap would mean a window
+  covering it, which is the exact structure this change exists to avoid, so the
+  delay is the trade rather than a defect. Manual check 4 below covers it.
+
+### Accessibility identifiers
+
+- `note-tab-<uuid>` is unchanged and keeps its label, `.isButton` /
+  `.isSelected` traits, and an accessibility action — which now toggles rather
+  than only opens.
+- Each tab now carries its **own** `AXValue`: its placement as a percentage. The
+  old single `note-rail` element and its value are gone with the rail window, so
+  a runtime check reads each tab's placement individually.
+- `note-card`, `note-title-field`, `note-pin-button`, `note-mode-toggle`,
+  `note-md-*`, `note-more-menu`, `note-new-button`, `note-color-menu` and
+  `note-delete-button` are unchanged.
+
+### Remaining physical checks
+
+These are behaviors synthetic assertions cannot establish, and this change was
+**not** exercised at runtime on a real display:
+
+1. Dragging one tab moves only that tab, and the others visibly stay put.
+2. Dragging the selected tab carries its card; dragging any other tab does not.
+3. A dropped tab left on top of another shows a clickable strip of both.
+4. Clicks in the gaps between separated tabs reach the app underneath — the
+   click-through property the per-tab windows exist to preserve — and moving the
+   pointer between two separated tabs does not hide them.
+5. Clicking the open tab closes only the card and leaves the tabs peeking, and
+   clicking it again reopens it — including from a pinned note.
+6. A completed drag neither opens nor closes a note; a plain click still does.
+7. The card's four corners look equally rounded on both the left and right edge.
+8. Existing notes come back in their old places after upgrading, and the
+   placements survive a quit and relaunch.
+9. Pointer feel of the drag, and `Option`-drag reordering.
+
+### Runtime data safety
+
+No runtime check was performed for this change, so nothing was launched, and the
+user's `~/Library/Application Support/SideNote` store and `UserDefaults` domain
+were neither read nor written. The work was done entirely on the isolated
+worktree `sidenote-independent-tabs-claude`; all evidence above comes from the
+unit-test bundle, which uses an in-memory SwiftData container and a per-test
+`UserDefaults` suite that is torn down afterwards.

@@ -86,10 +86,11 @@ struct NoteCardView: View {
         }
     }
 
-    /// Square where the card meets the tab column and the screen edge, rounded
-    /// on the free inward side - the same rule the tabs follow.
-    private var cardShape: UnevenRoundedRectangle {
-        EdgeShape.inwardRounded(side: controller.settings.side)
+    /// The card is evenly rounded: the same radius on all four corners, on both
+    /// edges. The tabs keep their square outer edge, so only the card reads as a
+    /// free-floating box rather than something growing out of the screen.
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PanelGeometry.cornerRadius)
     }
 
     // MARK: - Footer

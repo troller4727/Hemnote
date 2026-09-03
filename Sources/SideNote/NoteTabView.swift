@@ -1,46 +1,33 @@
 import AppKit
 import SwiftUI
 
-/// The whole content of the rail window: a vertical stack of colored note tabs.
-/// There is no rail background - the tabs are the only thing this window paints,
-/// and the window is sized to them, so the screen edge shows nothing else. New
-/// notes come from the card footer and the menu bar.
+/// The whole content of one tab window: a single coloured note tab. There is no
+/// rail background and no stack - each note owns its own shrink-wrapped window,
+/// so the screen edge shows nothing but the tabs themselves and every gap
+/// between them passes clicks straight through to the app underneath.
 ///
-/// The tabs are also the rail's drag handle. Pressing anywhere on the stack and
-/// moving vertically slides the whole rail - and the open card with it - to a
-/// new place on the edge; releasing without moving is still an ordinary click
-/// that opens the note. There is deliberately no separate handle: a permanent
-/// slab beside the tabs would swallow clicks meant for the app underneath, which
-/// is the one thing the shrink-wrapped rail exists to avoid.
-struct RailView: View {
+/// The tab is also its own drag handle. Pressing it and moving vertically slides
+/// *that tab* to a new place on the edge; the other tabs stay exactly where they
+/// are. Releasing without moving is still an ordinary click. There is
+/// deliberately no separate handle: a permanent slab beside the tabs would
+/// swallow clicks meant for the app underneath, which is the one thing the
+/// shrink-wrapped windows exist to avoid.
+struct NoteTabView: View {
     @Bindable var controller: SideNoteController
-    @State private var drag = RailDrag()
+    /// The note is looked up by id rather than held: a deleted model object must
+    /// not outlive its note inside a window that is still sliding out.
+    let noteID: UUID
+    @State private var drag = TabDrag()
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(spacing: PanelGeometry.tabSpacing) {
-                ForEach(Array(controller.notes.enumerated()), id: \.element.id) { index, note in
-                    tab(for: note, at: index)
-                }
-            }
-            // Half a gap at each end, so n tabs occupy exactly n * tabPitch -
-            // the height `PanelGeometry` sizes the window to.
-            .padding(.vertical, PanelGeometry.tabSpacing / 2)
+        if let note = controller.notes.first(where: { $0.id == noteID }) {
+            tab(for: note)
+        } else {
+            Color.clear
         }
-        .scrollContentBackground(.hidden)
-        .scrollIndicators(.never)
-        // No margins of its own: the tabs must reach the screen edge.
-        .contentMargins(.all, 0, for: .scrollContent)
-        .background(.clear)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("note-rail")
-        .accessibilityLabel("노트 탭")
-        // Exposed so a runtime check can read the placement back without
-        // measuring window frames.
-        .accessibilityValue("\(Int((controller.railPosition * 100).rounded()))%")
     }
 
-    private func tab(for note: Note, at index: Int) -> some View {
+    private func tab(for note: Note) -> some View {
         let isSelected = controller.state.selectedNoteID == note.id
         return ZStack {
             // The selected tab wears the card's exact pastel so the two read as
@@ -48,39 +35,42 @@ struct RailView: View {
             tabShape.fill(isSelected ? note.color.pastel : note.color.mutedPastel)
             verticalTitle(for: note)
         }
-        .frame(height: PanelGeometry.tabHeight)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(tabShape)
-        .gesture(gesture(for: note, at: index))
+        .gesture(gesture(for: note))
         .help(note.displayTitle)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("note-tab-\(note.id.uuidString)")
         .accessibilityLabel(note.displayTitle)
+        // Exposed so a runtime check can read one tab's placement back without
+        // measuring window frames.
+        .accessibilityValue("\(Int((controller.tabPosition(for: note) * 100).rounded()))%")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
-        .accessibilityAction { controller.select(note) }
+        .accessibilityAction { controller.tabClicked(note) }
     }
 
     /// One gesture decides between three outcomes, so a completed drag can
-    /// never also open a note the way a `Button` plus a simultaneous drag would.
-    private func gesture(for note: Note, at index: Int) -> some Gesture {
+    /// never also open or close a note the way a `Button` plus a simultaneous
+    /// drag would.
+    private func gesture(for note: Note) -> some Gesture {
         // `minimumDistance: 0` so the press is captured from the first event and
         // the slop threshold below - not SwiftUI - decides what the drag is.
         DragGesture(minimumDistance: 0)
             .onChanged { _ in
                 let dy = drag.travel()
                 if drag.mode == .undecided {
-                    drag.decide(travelledBy: dy, from: controller.railPosition)
+                    drag.decide(travelledBy: dy, from: controller.tabPosition(for: note))
                 }
-                if case .rail(let start) = drag.mode {
-                    controller.moveRail(to: controller.geometry.railPosition(draggedBy: dy, from: start))
+                if case .move(let start) = drag.mode {
+                    controller.moveTab(note, to: controller.geometry.tabPosition(draggedBy: dy, from: start))
                 }
             }
             .onEnded { _ in
                 let dy = drag.travel()
                 switch drag.mode {
-                case .undecided: controller.select(note)
-                case .rail: controller.commitRailPosition()
-                case .reorder: controller.moveTab(at: index, draggedBy: dy)
+                case .undecided: controller.tabClicked(note)
+                case .move: controller.commitTabPosition(for: note)
+                case .reorder: controller.reorderTab(note, draggedBy: dy)
                 }
                 drag.reset()
             }
@@ -108,7 +98,7 @@ struct RailView: View {
     }
 
     /// Tabs stay flush to the physical screen edge; only the free inward end is
-    /// rounded. A right-side rail rounds its left corners, a left-side rail its
+    /// rounded. A right-side tab rounds its left corners, a left-side tab its
     /// right corners.
     private var tabShape: UnevenRoundedRectangle {
         EdgeShape.inwardRounded(side: controller.settings.side)
@@ -118,17 +108,17 @@ struct RailView: View {
 /// What a press on a tab has turned out to be. The decision is made once, on the
 /// first move past the slop threshold, and holds for the rest of the gesture.
 ///
-/// Deliberately not `@Observable`: nothing in the rail's body reads it, and an
+/// Deliberately not `@Observable`: nothing in the tab's body reads it, and an
 /// invalidation on every drag frame would rebuild the gesture mid-drag.
 @MainActor
-final class RailDrag {
+final class TabDrag {
     /// A press that never travels this far is a click, not a drag.
     static let slop: CGFloat = 3
 
     enum Mode: Equatable {
         case undecided
-        /// Moving the whole rail, carrying the placement it started from.
-        case rail(Double)
+        /// Moving this one tab, carrying the placement it started from.
+        case move(Double)
         case reorder
     }
 
@@ -138,10 +128,10 @@ final class RailDrag {
     /// Points travelled downward since the press began, measured in *screen*
     /// coordinates.
     ///
-    /// `DragGesture.translation` cannot be used here: the rail window moves
-    /// under the pointer as it is dragged, taking the view's coordinate space
-    /// with it, so the reported translation collapses back toward zero and the
-    /// rail stalls. `NSEvent.mouseLocation` is unaffected by the window moving.
+    /// `DragGesture.translation` cannot be used here: the tab window moves under
+    /// the pointer as it is dragged, taking the view's coordinate space with it,
+    /// so the reported translation collapses back toward zero and the tab
+    /// stalls. `NSEvent.mouseLocation` is unaffected by the window moving.
     func travel() -> CGFloat {
         let y = NSEvent.mouseLocation.y
         guard let anchor else {
@@ -154,9 +144,9 @@ final class RailDrag {
 
     /// Option is read at the moment the drag is recognised, not per frame, so
     /// letting the key go mid-drag does not switch modes underneath the user.
-    func decide(travelledBy dy: CGFloat, from railPosition: Double) {
+    func decide(travelledBy dy: CGFloat, from position: Double) {
         guard abs(dy) > Self.slop else { return }
-        mode = NSEvent.modifierFlags.contains(.option) ? .reorder : .rail(railPosition)
+        mode = NSEvent.modifierFlags.contains(.option) ? .reorder : .move(position)
     }
 
     func reset() {
@@ -165,8 +155,9 @@ final class RailDrag {
     }
 }
 
-/// The one corner rule both the tabs and the card follow: square where the
-/// window meets the physical screen edge, rounded on the free inward side.
+/// The corner rule the tabs follow: square where the window meets the physical
+/// screen edge, rounded on the free inward side. The card no longer shares it -
+/// it is evenly rounded on all four corners.
 enum EdgeShape {
     static func inwardRounded(
         side: PanelSide,

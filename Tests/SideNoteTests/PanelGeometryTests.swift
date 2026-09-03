@@ -1,8 +1,8 @@
 import XCTest
 @testable import SideNote
 
-/// Frame math for the tab rail. The compact card lives in
-/// `PanelCardGeometryTests`.
+/// Frame math for the note tab windows. Per-tab placement lives in
+/// `TabPositionTests`; the compact card lives in `PanelCardGeometryTests`.
 final class PanelGeometryTests: XCTestCase {
     private let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
     private let cardWidth: CGFloat = 285
@@ -34,8 +34,6 @@ final class PanelGeometryTests: XCTestCase {
         )
     }
 
-    /// Enough tabs that the peek stack is taller than any screen used here, so
-    /// the pre-existing frame assertions still see a non-degenerate window.
     private let noteCount = 12
 
     private func geometry(
@@ -52,7 +50,17 @@ final class PanelGeometryTests: XCTestCase {
         )
     }
 
-    // MARK: - Peekom-like compact geometry
+    /// The window of the tab at `index` under the default layout - the placement
+    /// every note starts from before anyone drags it.
+    private func tab(_ g: PanelGeometry, _ index: Int = 0) -> CGRect {
+        g.tabVisibleFrame(position: g.defaultTabPosition(index: index))
+    }
+
+    private func hiddenTab(_ g: PanelGeometry, _ index: Int = 0) -> CGRect {
+        g.tabHiddenFrame(position: g.defaultTabPosition(index: index))
+    }
+
+    // MARK: - Compact geometry
 
     func testTabMetricsMatchTheCompactSpec() {
         XCTAssertEqual(PanelGeometry.railWidth, 32)
@@ -61,41 +69,69 @@ final class PanelGeometryTests: XCTestCase {
         XCTAssertTrue((94...96).contains(PanelGeometry.tabHeight))
     }
 
-    func testRailWindowIsTheTabColumnOnly() {
-        XCTAssertEqual(geometry(.right, noteCount: 3).railVisibleFrame.width, rail)
-        XCTAssertEqual(geometry(.left, noteCount: 3).railVisibleFrame.width, rail)
+    /// Every tab is its own window, exactly one tab big. A window any taller
+    /// would put transparent pixels on the edge that still swallow clicks.
+    func testATabWindowIsExactlyOneTab() {
+        for side in PanelSide.allCases {
+            for count in [1, 3, 12, 200] {
+                let g = geometry(side, noteCount: count)
+                for index in [0, count / 2, count - 1] {
+                    XCTAssertEqual(tab(g, index).width, rail)
+                    XCTAssertEqual(tab(g, index).height, PanelGeometry.tabHeight)
+                }
+            }
+        }
     }
 
     // MARK: - Horizontal edge
 
-    func testRightRailHugsTheRightEdge() {
+    func testRightTabsHugTheRightEdge() {
         let g = geometry(.right)
-        XCTAssertEqual(g.railVisibleFrame.maxX, display.maxX)
-        XCTAssertEqual(g.railVisibleFrame.minX, display.maxX - rail)
+        XCTAssertEqual(tab(g).maxX, display.maxX)
+        XCTAssertEqual(tab(g).minX, display.maxX - rail)
     }
 
-    func testLeftRailHugsTheLeftEdge() {
+    func testLeftTabsHugTheLeftEdge() {
         let g = geometry(.left)
-        XCTAssertEqual(g.railVisibleFrame.minX, display.minX)
-        XCTAssertEqual(g.railVisibleFrame.maxX, display.minX + rail)
+        XCTAssertEqual(tab(g).minX, display.minX)
+        XCTAssertEqual(tab(g).maxX, display.minX + rail)
     }
 
-    func testHiddenRailSitsFullyOutsideTheEdge() {
-        XCTAssertEqual(geometry(.right).railHiddenFrame.minX, display.maxX)
-        XCTAssertEqual(geometry(.left).railHiddenFrame.maxX, display.minX)
+    func testHiddenTabSitsFullyOutsideTheEdge() {
+        XCTAssertEqual(hiddenTab(geometry(.right)).minX, display.maxX)
+        XCTAssertEqual(hiddenTab(geometry(.left)).maxX, display.minX)
     }
 
-    func testHiddenAndVisibleRailShareSizeSoTheSlideIsPureTranslation() {
+    func testHiddenAndVisibleTabsShareSizeSoTheSlideIsPureTranslation() {
         for side in PanelSide.allCases {
             let g = geometry(side)
-            XCTAssertEqual(g.railVisibleFrame.size, g.railHiddenFrame.size)
-            XCTAssertEqual(g.railVisibleFrame.origin.y, g.railHiddenFrame.origin.y)
+            for index in [0, 5, 11] {
+                XCTAssertEqual(tab(g, index).size, hiddenTab(g, index).size)
+                XCTAssertEqual(tab(g, index).origin.y, hiddenTab(g, index).origin.y)
+            }
         }
     }
 
-    func testLeftAndRightRailsAreMirrorImages() {
-        let left = geometry(.left).railVisibleFrame
-        let right = geometry(.right).railVisibleFrame
+    /// A dismiss hides each tab from wherever it actually is, so the hidden
+    /// frame is derived from any frame, not only from a computed placement.
+    func testOffEdgeMovesOnlyTheHorizontalOrigin() {
+        for side in PanelSide.allCases {
+            let g = geometry(side)
+            let anywhere = CGRect(x: 400, y: 321, width: rail, height: PanelGeometry.tabHeight)
+            let hidden = g.offEdge(anywhere)
+            XCTAssertEqual(hidden.size, anywhere.size)
+            XCTAssertEqual(hidden.origin.y, anywhere.origin.y)
+            if side == .right {
+                XCTAssertEqual(hidden.minX, display.maxX)
+            } else {
+                XCTAssertEqual(hidden.maxX, display.minX)
+            }
+        }
+    }
+
+    func testLeftAndRightTabsAreMirrorImages() {
+        let left = tab(geometry(.left))
+        let right = tab(geometry(.right))
         XCTAssertEqual(left.minX - display.minX, display.maxX - right.maxX)
         XCTAssertEqual(left.size, right.size)
         XCTAssertEqual(left.origin.y, right.origin.y)
@@ -105,71 +141,70 @@ final class PanelGeometryTests: XCTestCase {
 
     func testVerticalPlacementComesFromTheUsableFrame() {
         let usable = bottomDock.visibleFrame
-        let frame = geometry(.right, bottomDock, noteCount: 200).railVisibleFrame
-        XCTAssertEqual(frame.minY, usable.minY + inset, "the rail must clear the Dock")
-        XCTAssertEqual(frame.maxY, usable.maxY - inset, "the rail must clear the menu bar")
+        let g = geometry(.right, bottomDock, noteCount: 200)
+        XCTAssertEqual(tab(g, 0).maxY, usable.maxY - inset, "the top tab must clear the menu bar")
+        XCTAssertEqual(tab(g, 199).minY, usable.minY + inset, "the bottom tab must clear the Dock")
     }
 
     func testABottomDockDoesNotMoveTheHorizontalEdge() {
-        XCTAssertEqual(geometry(.right, bottomDock).railVisibleFrame.maxX, display.maxX)
-        XCTAssertEqual(geometry(.left, bottomDock).railVisibleFrame.minX, display.minX)
+        XCTAssertEqual(tab(geometry(.right, bottomDock)).maxX, display.maxX)
+        XCTAssertEqual(tab(geometry(.left, bottomDock)).minX, display.minX)
     }
 
-    /// The trigger zone sits on the physical edge, so the rail must too.
+    /// The trigger zone sits on the physical edge, so the tabs must too.
     /// Anchoring to `visibleFrame.minX` would leave a 79 pt gap.
-    func testLeftDockDoesNotPushTheLeftRailInward() {
+    func testLeftDockDoesNotPushTheLeftTabsInward() {
         let g = geometry(.left, leftDock)
-        XCTAssertEqual(g.railVisibleFrame.minX, display.minX)
-        XCTAssertEqual(g.railHiddenFrame.maxX, display.minX)
+        XCTAssertEqual(tab(g).minX, display.minX)
+        XCTAssertEqual(hiddenTab(g).maxX, display.minX)
         XCTAssertNotEqual(
-            g.railVisibleFrame.minX,
+            tab(g).minX,
             leftDock.visibleFrame.minX,
-            "the rail must not anchor to the Dock-inset edge"
+            "the tabs must not anchor to the Dock-inset edge"
         )
     }
 
-    func testLeftDockLeavesTheRightRailAtTheRightEdge() {
+    func testLeftDockLeavesTheRightTabsAtTheRightEdge() {
         let g = geometry(.right, leftDock)
-        XCTAssertEqual(g.railVisibleFrame.maxX, display.maxX)
-        XCTAssertEqual(g.railHiddenFrame.minX, display.maxX)
+        XCTAssertEqual(tab(g).maxX, display.maxX)
+        XCTAssertEqual(hiddenTab(g).minX, display.maxX)
     }
 
-    func testRightDockDoesNotPullTheRightRailInward() {
+    func testRightDockDoesNotPullTheRightTabsInward() {
         let g = geometry(.right, rightDock)
-        XCTAssertEqual(g.railVisibleFrame.maxX, display.maxX)
-        XCTAssertEqual(g.railHiddenFrame.minX, display.maxX)
+        XCTAssertEqual(tab(g).maxX, display.maxX)
+        XCTAssertEqual(hiddenTab(g).minX, display.maxX)
         XCTAssertNotEqual(
-            g.railVisibleFrame.maxX,
+            tab(g).maxX,
             rightDock.visibleFrame.maxX,
-            "the rail must not anchor to the Dock-inset edge"
+            "the tabs must not anchor to the Dock-inset edge"
         )
     }
 
-    func testRightDockLeavesTheLeftRailAtTheLeftEdge() {
+    func testRightDockLeavesTheLeftTabsAtTheLeftEdge() {
         let g = geometry(.left, rightDock)
-        XCTAssertEqual(g.railVisibleFrame.minX, display.minX)
-        XCTAssertEqual(g.railHiddenFrame.maxX, display.minX)
+        XCTAssertEqual(tab(g).minX, display.minX)
+        XCTAssertEqual(hiddenTab(g).maxX, display.minX)
     }
 
     func testASideDockStillConstrainsTheHeight() {
         for screen in [leftDock, rightDock] {
             for side in PanelSide.allCases {
-                let frame = geometry(side, screen, noteCount: 200).railVisibleFrame
-                XCTAssertEqual(frame.minY, screen.visibleFrame.minY + inset)
-                XCTAssertEqual(frame.maxY, screen.visibleFrame.maxY - inset)
+                let g = geometry(side, screen, noteCount: 200)
+                XCTAssertEqual(tab(g, 199).minY, screen.visibleFrame.minY + inset)
+                XCTAssertEqual(tab(g, 0).maxY, screen.visibleFrame.maxY - inset)
             }
         }
     }
 
-    /// The rail and the pointer trigger must agree on which x the edge is at.
-    func testRailMeetsTheTriggerZoneUnderEveryDockPlacement() {
+    /// The tabs and the pointer trigger must agree on which x the edge is at.
+    func testTabsMeetTheTriggerZoneUnderEveryDockPlacement() {
         for screen in [ScreenSnapshot(frame: display), bottomDock, leftDock, rightDock] {
             for side in PanelSide.allCases {
                 let zone = ScreenEdgeResolver.triggerZone(for: screen.frame, side: side, triggerWidth: 6)
-                let panel = geometry(side, screen).railVisibleFrame
                 XCTAssertTrue(
-                    panel.intersects(zone),
-                    "the rail must cover the trigger strip for \(side) with visible frame \(screen.visibleFrame)"
+                    tab(geometry(side, screen)).intersects(zone),
+                    "a tab must cover the trigger strip for \(side) with visible frame \(screen.visibleFrame)"
                 )
             }
         }
@@ -177,12 +212,14 @@ final class PanelGeometryTests: XCTestCase {
 
     func testVerticalInsetNeverCollapsesAShortScreen() {
         let tiny = ScreenSnapshot(frame: CGRect(x: 0, y: 0, width: 400, height: 10))
-        XCTAssertGreaterThan(geometry(.left, tiny).railVisibleFrame.height, 0)
+        let g = geometry(.left, tiny)
+        XCTAssertEqual(g.tabSlack, 0, "a box shorter than one tab offers no travel")
+        XCTAssertEqual(tab(g).height, PanelGeometry.tabHeight, "the tab keeps its size rather than collapsing")
     }
 
     func testSecondDisplayOffsetIsRespected() {
         let secondary = ScreenSnapshot(frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080))
-        XCTAssertEqual(geometry(.right, secondary).railVisibleFrame.maxX, secondary.frame.maxX)
+        XCTAssertEqual(tab(geometry(.right, secondary)).maxX, secondary.frame.maxX)
     }
 
     func testASnapshotWithoutAnInsetTreatsBothFramesAlike() {
@@ -192,7 +229,7 @@ final class PanelGeometryTests: XCTestCase {
         XCTAssertEqual(geometry(.right, plain).displayFrame, display)
     }
 
-    // MARK: - Peeking shrink-wraps the tab stack
+    // MARK: - Peeking paints one window per note
 
     private var availableHeight: CGFloat { display.height - inset * 2 }
     private var tabPitch: CGFloat { PanelGeometry.tabPitch }
@@ -205,83 +242,82 @@ final class PanelGeometryTests: XCTestCase {
     }
 
     func testNoNotesMeansNothingToPeekAt() {
-        let g = geometry(.right, noteCount: 0)
-        XCTAssertFalse(g.hasPeekContent, "edge hover must not show an empty window")
-        XCTAssertEqual(g.peekHeight, 0)
-        XCTAssertFalse(g.peekScrolls)
+        XCTAssertFalse(geometry(.right, noteCount: 0).hasPeekContent, "edge hover must not show an empty window")
     }
 
     func testOneNotePeeksAtExactlyOneTab() {
         for side in PanelSide.allCases {
             let g = geometry(side, noteCount: 1)
             XCTAssertTrue(g.hasPeekContent)
-            let frame = g.railVisibleFrame
-            XCTAssertEqual(frame.height, tabPitch, "the window must shrink-wrap the single tab")
+            let frame = tab(g)
+            XCTAssertEqual(frame.height, PanelGeometry.tabHeight, "the window must shrink-wrap the single tab")
             XCTAssertLessThan(frame.height, availableHeight, "a one-tab peek is not full height")
-            XCTAssertFalse(g.peekScrolls)
         }
     }
 
-    func testAFewNotesPeekAtTheirCombinedHeight() {
-        let g = geometry(.right, noteCount: 4)
-        XCTAssertEqual(g.railVisibleFrame.height, tabPitch * 4)
-        XCTAssertFalse(g.peekScrolls)
-    }
-
-    func testPeekIsTopAnchoredInsideTheUsableFrame() {
+    /// The default layout is the old single rail, tab for tab: consecutive tabs
+    /// are one pitch apart and the first hangs from the top of the usable box.
+    func testTheDefaultLayoutIsTheOldStackedRail() {
         for side in PanelSide.allCases {
             for screen in [ScreenSnapshot(frame: display), bottomDock, leftDock, rightDock] {
-                let g = geometry(side, screen, noteCount: 2)
-                let usable = screen.visibleFrame
-                let frame = g.railVisibleFrame
-                XCTAssertEqual(frame.maxY, usable.maxY - inset, "the tab stack hangs from the top")
-                XCTAssertEqual(frame.height, tabPitch * 2, "and is only as tall as its two tabs")
-                XCTAssertGreaterThan(
-                    frame.minY,
-                    usable.minY + inset,
-                    "a two-tab peek must not reach the bottom of the usable frame"
-                )
-                XCTAssertEqual(g.railHiddenFrame.maxY, frame.maxY)
-                XCTAssertEqual(g.railHiddenFrame.height, frame.height)
+                let g = geometry(side, screen, noteCount: 4)
+                XCTAssertEqual(tab(g, 0).maxY, screen.visibleFrame.maxY - inset, "the stack hangs from the top")
+                for index in 1..<4 {
+                    XCTAssertEqual(
+                        tab(g, index - 1).maxY - tab(g, index).maxY,
+                        tabPitch,
+                        accuracy: 0.0001,
+                        "tab \(index) must sit one pitch below tab \(index - 1)"
+                    )
+                }
             }
         }
     }
 
-    func testManyNotesCapThePeekToTheUsableHeightAndScroll() {
+    /// The old rail scrolled once the tabs stopped fitting. Independent windows
+    /// cannot scroll, so they spread over the whole travel instead - every tab
+    /// still inside the usable box and none of them buried.
+    func testMoreNotesThanFitSpreadInsteadOfPilingUp() {
         let many = Int(ceil(availableHeight / tabPitch)) + 5
         let g = geometry(.right, noteCount: many)
         XCTAssertGreaterThan(PanelGeometry.tabStackHeight(noteCount: many), availableHeight)
-        XCTAssertEqual(g.peekHeight, availableHeight, "the window must not grow past the usable frame")
-        XCTAssertEqual(g.railVisibleFrame.height, availableHeight)
-        XCTAssertTrue(g.peekScrolls, "the rail scrolls once the tabs no longer fit")
+        XCTAssertEqual(g.defaultTabPosition(index: 0), 0)
+        XCTAssertEqual(g.defaultTabPosition(index: many - 1), 1)
+        var previous = CGFloat.greatestFiniteMagnitude
+        for index in 0..<many {
+            let frame = tab(g, index)
+            XCTAssertLessThan(frame.maxY, previous, "tab \(index) must sit below its predecessor")
+            previous = frame.maxY
+            XCTAssertGreaterThanOrEqual(frame.minY, display.minY + inset)
+            XCTAssertLessThanOrEqual(frame.maxY, display.maxY - inset)
+        }
     }
 
-    func testACappedPeekStillClearsTheMenuBarAndDock() {
-        let g = geometry(.right, bottomDock, noteCount: 200)
-        let usable = bottomDock.visibleFrame
-        let frame = g.railVisibleFrame
-        XCTAssertEqual(frame.maxY, usable.maxY - inset)
-        XCTAssertEqual(frame.minY, usable.minY + inset)
+    func testEveryDefaultTabStaysInsideTheUsableBox() {
+        for screen in [ScreenSnapshot(frame: display), bottomDock, leftDock, rightDock] {
+            for side in PanelSide.allCases {
+                for count in [1, 4, 12, 200] {
+                    let g = geometry(side, screen, noteCount: count)
+                    for index in 0..<count {
+                        let frame = tab(g, index)
+                        XCTAssertGreaterThanOrEqual(frame.minY, screen.visibleFrame.minY + inset)
+                        XCTAssertLessThanOrEqual(frame.maxY, screen.visibleFrame.maxY - inset)
+                    }
+                }
+            }
+        }
     }
 
     func testPeekingMirrorsAcrossSides() {
         for count in [1, 4, 200] {
-            let left = geometry(.left, leftDock, noteCount: count).railVisibleFrame
-            let right = geometry(.right, leftDock, noteCount: count).railVisibleFrame
-            XCTAssertEqual(left.size, right.size)
-            XCTAssertEqual(left.origin.y, right.origin.y)
-            XCTAssertEqual(left.minX - display.minX, display.maxX - right.maxX)
-            XCTAssertEqual(left.minX, display.minX, "left tabs stay on the physical edge")
-            XCTAssertEqual(right.maxX, display.maxX, "right tabs stay on the physical edge")
-        }
-    }
-
-    func testPeekHiddenFrameIsAPureTranslationOfTheVisibleOne() {
-        for count in [1, 4, 200] {
-            for side in PanelSide.allCases {
-                let g = geometry(side, leftDock, noteCount: count)
-                XCTAssertEqual(g.railVisibleFrame.size, g.railHiddenFrame.size)
-                XCTAssertEqual(g.railVisibleFrame.origin.y, g.railHiddenFrame.origin.y)
+            for index in [0, count - 1] {
+                let left = tab(geometry(.left, leftDock, noteCount: count), index)
+                let right = tab(geometry(.right, leftDock, noteCount: count), index)
+                XCTAssertEqual(left.size, right.size)
+                XCTAssertEqual(left.origin.y, right.origin.y)
+                XCTAssertEqual(left.minX - display.minX, display.maxX - right.maxX)
+                XCTAssertEqual(left.minX, display.minX, "left tabs stay on the physical edge")
+                XCTAssertEqual(right.maxX, display.maxX, "right tabs stay on the physical edge")
             }
         }
     }

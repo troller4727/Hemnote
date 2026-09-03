@@ -1,50 +1,57 @@
 import CoreGraphics
 import Foundation
 
-/// Pure frame math for SideNote's two edge windows. No AppKit state, no side
+/// Pure frame math for SideNote's edge windows. No AppKit state, no side
 /// effects.
 ///
-/// SideNote paints two shrink-wrapped windows rather than one wide slab:
+/// SideNote paints one shrink-wrapped window per painted thing rather than one
+/// wide slab:
 ///
-/// - the **rail**: a `railWidth` column, exactly as tall as the tab stack and
-///   placed vertically by `railPosition` inside the usable frame;
-/// - the **card**: a compact note card beside the rail, top-aligned with the
+/// - one **tab** window per note: a `railWidth` by `tabHeight` box placed
+///   vertically by that note's own normalized position inside the usable frame;
+/// - the **card**: a compact note card beside the tabs, top-aligned with the
 ///   selected tab and clamped inside the usable frame.
 ///
-/// One window spanning the union of the two would leave a tall transparent
-/// region beside the short card, and a transparent region still swallows every
-/// click that lands in it. Two windows keep both frames tight to what is
-/// actually painted.
+/// A single window spanning the tabs and the card - or even one spanning just
+/// the tabs once each can sit anywhere on the edge - would leave a tall
+/// transparent region, and a transparent region still swallows every click that
+/// lands in it. One window per tab keeps every frame tight to what is actually
+/// painted, which is the whole reason the peek exists.
 ///
 /// Horizontal placement and vertical placement read different frames, per the
-/// MVP spec: both windows anchor to the display's physical `minX`/`maxX`, the
+/// MVP spec: every window anchors to the display's physical `minX`/`maxX`, the
 /// same edge the pointer trigger watches, while their heights are confined to
 /// the usable frame so they clear the menu bar and a bottom Dock. Taking a whole
 /// `ScreenSnapshot` keeps the two from being mixed up: with a left or right
-/// Dock, anchoring to the inset `visibleFrame` edge would leave the rail
+/// Dock, anchoring to the inset `visibleFrame` edge would leave the tabs
 /// floating away from the edge the trigger zone sits on.
 public struct PanelGeometry: Equatable, Sendable {
-    /// Width of the tab column. Tabs fill it, flush against the screen edge.
+    /// Width of a note tab. Tabs fill it, flush against the screen edge.
     public static let railWidth: CGFloat = 32
     /// Height of one note tab.
     public static let tabHeight: CGFloat = 94
-    /// Transparent gap between two tabs.
+    /// Transparent gap between two tabs of the default stacked layout.
     public static let tabSpacing: CGFloat = 6
-    /// Radius of the free, inward corners of a tab and of the card.
+    /// Radius of the free, inward corners of a tab, and of every corner of the
+    /// card.
     public static let cornerRadius: CGFloat = 12
     /// Vertical breathing room so the rounded corners and shadow are visible.
     public static let verticalInset: CGFloat = 12
-    /// Where the tab stack sits between the top and the bottom of the usable
-    /// box: `0` is flush with the top, `1` flush with the bottom. Normalized on
-    /// purpose - a fraction of the free room means the same placement on a
-    /// laptop panel and a 5K display, and survives a display change unchanged.
+    /// How much of a tab has to stay clear of its neighbours for it to remain
+    /// clickable. A dropped tab is nudged by this much rather than being left
+    /// exactly on top of another one.
+    public static let minimumTabExposure: CGFloat = 24
+    /// Where a tab sits between the top and the bottom of the usable box: `0` is
+    /// flush with the top, `1` flush with the bottom. Normalized on purpose - a
+    /// fraction of the free room means the same placement on a laptop panel and
+    /// a 5K display, and survives a display change unchanged.
     public static let defaultRailPosition: Double = 0
 
-    /// Distance between the tops of two consecutive tabs.
+    /// Distance between the tops of two consecutive tabs in the default layout.
     public static var tabPitch: CGFloat { tabHeight + tabSpacing }
 
-    /// Height the tab stack wants for `noteCount` tabs. Zero notes means there
-    /// is nothing to peek at.
+    /// Height the default tab stack wants for `noteCount` tabs. Zero notes means
+    /// there is nothing to peek at.
     public static func tabStackHeight(noteCount: Int) -> CGFloat {
         noteCount <= 0 ? 0 : CGFloat(noteCount) * tabPitch
     }
@@ -54,12 +61,15 @@ public struct PanelGeometry: Equatable, Sendable {
     public let screen: ScreenSnapshot
     public let cardWidth: CGFloat
     public let cardHeight: CGFloat
-    /// How many tabs the rail will render. Drives the peeking height.
+    /// How many tabs exist. Only drives the default placement of notes that have
+    /// never been dragged.
     public let noteCount: Int
     public let railWidth: CGFloat
     public let verticalInset: CGFloat
-    /// User-chosen vertical placement of the whole rail, `0` (top) to `1`
-    /// (bottom). Out-of-range values are clamped, never trusted.
+    /// The legacy whole-rail placement, `0` (top) to `1` (bottom). Tabs now
+    /// carry their own positions; this value only anchors the default placement
+    /// of notes that predate them, so a rail the user had already dragged comes
+    /// back where they left it. Out-of-range values are clamped, never trusted.
     public let railPosition: Double
 
     public init(
@@ -77,21 +87,21 @@ public struct PanelGeometry: Equatable, Sendable {
         self.cardWidth = cardWidth
         self.cardHeight = cardHeight
         self.noteCount = noteCount
-        self.railPosition = Self.clampRailPosition(railPosition)
+        self.railPosition = Self.clampPosition(railPosition)
         self.railWidth = railWidth
         self.verticalInset = verticalInset
     }
 
-    /// The physical edge both windows enter from (`NSScreen.frame`).
+    /// The physical edge every window enters from (`NSScreen.frame`).
     public var displayFrame: CGRect { screen.frame }
-    /// The usable frame both heights are confined to (`NSScreen.visibleFrame`).
+    /// The usable frame every height is confined to (`NSScreen.visibleFrame`).
     public var usableFrame: CGRect { screen.visibleFrame }
 
-    /// `false` when peeking would produce an empty window. Edge hover must then
-    /// show nothing at all; the menu bar still creates notes.
+    /// `false` when peeking would produce no window at all. Edge hover must then
+    /// show nothing; the menu bar still creates notes.
     public var hasPeekContent: Bool { noteCount > 0 }
 
-    /// The vertical box both windows must stay inside, taken from the usable
+    /// The vertical box every window must stay inside, taken from the usable
     /// frame only.
     private var available: (y: CGFloat, height: CGFloat) {
         let inset = min(verticalInset, max(0, (usableFrame.height - 1) / 2))
@@ -101,29 +111,89 @@ public struct PanelGeometry: Equatable, Sendable {
     /// Usable height after the vertical inset.
     public var availableHeight: CGFloat { available.height }
 
-    /// Free vertical room the rail can be dragged through: everything in the
-    /// usable box the tab stack does not already occupy. Once the tabs fill the
-    /// height this is `0`, so dragging simply has nowhere to go.
-    public var railSlack: CGFloat { max(0, available.height - peekHeight) }
+    /// Free vertical room a single tab can be dragged through: everything in the
+    /// usable box the tab itself does not occupy. On a box shorter than one tab
+    /// this is `0`, so dragging simply has nowhere to go.
+    public var tabSlack: CGFloat { max(0, available.height - PanelGeometry.tabHeight) }
 
-    /// Top edge of the tab stack, and of the first tab. `railPosition` slides it
-    /// down through `railSlack`; at `0` it stays flush with the top, as it
-    /// always was.
-    public var railTopY: CGFloat {
-        available.y + available.height - railSlack * railPosition
+    /// Free room the old whole-rail placement was measured against. Only used to
+    /// reproduce that layout for notes that were never dragged individually.
+    private var legacyStackSlack: CGFloat {
+        max(0, available.height - min(available.height, Self.tabStackHeight(noteCount: noteCount)))
+    }
+
+    /// Top edge of a tab at normalized `position`. `0` hangs it from the top of
+    /// the usable box, `1` rests it on the bottom.
+    public func tabTopY(position: Double) -> CGFloat {
+        available.y + available.height - tabSlack * CGFloat(Self.clampPosition(position))
     }
 
     /// The normalized position a drag of `dy` screen points lands on, starting
     /// from `start`. SwiftUI reports a downward drag as positive `dy`, and the
-    /// rail moves down with it. With no slack the position cannot change.
-    public func railPosition(draggedBy dy: CGFloat, from start: Double) -> Double {
-        guard railSlack > 0 else { return Self.clampRailPosition(start) }
-        return Self.clampRailPosition(start + Double(dy / railSlack))
+    /// tab moves down with it. With no slack the position cannot change.
+    public func tabPosition(draggedBy dy: CGFloat, from start: Double) -> Double {
+        guard tabSlack > 0 else { return Self.clampPosition(start) }
+        return Self.clampPosition(start + Double(dy / tabSlack))
+    }
+
+    /// Where a note that has never been dragged sits.
+    ///
+    /// While the whole stack still fits this reproduces the old single rail
+    /// exactly - tab `index` lands on the pixel the one-window rail put it on,
+    /// including a rail the user had already dragged down. Once the stack no
+    /// longer fits, the old rail scrolled; independent tabs cannot, so they
+    /// spread evenly over the whole travel instead of piling up unreachably at
+    /// the bottom.
+    public func defaultTabPosition(index: Int) -> Double {
+        let count = max(noteCount, 1)
+        let row = min(max(index, 0), count - 1)
+        guard tabSlack > 0 else { return 0 }
+        let stackTravel = CGFloat(count - 1) * Self.tabPitch
+        // A single tab has no stack to anchor to, so it keeps the rail's own
+        // placement.
+        guard stackTravel > 0 else { return railPosition }
+        guard stackTravel <= tabSlack else { return Double(row) / Double(count - 1) }
+        let anchor = legacyStackSlack * CGFloat(railPosition)
+        return Self.clampPosition(Double((anchor + CGFloat(row) * Self.tabPitch) / tabSlack))
+    }
+
+    /// Where a tab dropped at `desired` actually lands: the same place, unless
+    /// that would bury it under another tab and there is room nearby to stay
+    /// reachable. Only the dropped tab moves - `others` are never touched.
+    ///
+    /// ponytail: O(tabs²) scan. Fine for a screen's worth of tabs; bucket the
+    /// occupied positions if a note count ever makes it measurable.
+    public func resolvedTabPosition(_ desired: Double, avoiding others: [Double]) -> Double {
+        let wanted = Self.clampPosition(desired)
+        guard tabSlack > 0 else { return wanted }
+        let gap = Double(Self.minimumTabExposure / tabSlack)
+        let taken = others.map(Self.clampPosition)
+        guard Self.collides(wanted, taken, gap) else { return wanted }
+        // Every position exactly one exposure clear of an occupied tab, on
+        // either side, that is itself clear of all of them.
+        let free = taken
+            .flatMap { [$0 - gap, $0 + gap] }
+            .map(Self.clampPosition)
+            .filter { !Self.collides($0, taken, gap) }
+        // Nearest free slot; a tie resolves upward so the result is
+        // deterministic. No free slot means the edge is full - the drop stands.
+        return free.min { a, b in
+            let da = abs(a - wanted)
+            let db = abs(b - wanted)
+            return da == db ? a < b : da < db
+        } ?? wanted
+    }
+
+    /// `true` when `position` leaves less than `gap` between itself and any
+    /// occupied position. The tolerance keeps a candidate computed as
+    /// `occupied + gap` from reading as a collision with its own source.
+    private static func collides(_ position: Double, _ taken: [Double], _ gap: Double) -> Bool {
+        taken.contains { abs($0 - position) < gap - 1e-9 }
     }
 
     /// Clamp into `0...1`, mapping a non-finite value to the default rather
     /// than letting it reach a frame.
-    public static func clampRailPosition(_ value: Double) -> Double {
+    public static func clampPosition(_ value: Double) -> Double {
         guard value.isFinite else { return defaultRailPosition }
         return min(max(value, 0), 1)
     }
@@ -146,36 +216,33 @@ public struct PanelGeometry: Equatable, Sendable {
         row > index ? row + 1 : row
     }
 
-    /// Height of the tab stack, capped to the usable height. Past the cap the
-    /// rail scrolls instead of growing off screen.
-    public var peekHeight: CGFloat {
-        min(available.height, Self.tabStackHeight(noteCount: noteCount))
-    }
+    // MARK: - Tab windows
 
-    /// `true` when there are more tabs than fit, so the rail must scroll.
-    public var peekScrolls: Bool {
-        Self.tabStackHeight(noteCount: noteCount) > available.height
-    }
-
-    // MARK: - Rail window
-
-    /// The tab column while on screen: shrink-wrapped to the stack and hanging
-    /// from `railTopY`, which the user's `railPosition` places inside the usable
-    /// frame.
-    public var railVisibleFrame: CGRect {
+    /// One tab while on screen: shrink-wrapped to the tab, hanging from its own
+    /// normalized position inside the usable frame.
+    public func tabVisibleFrame(position: Double) -> CGRect {
         CGRect(
             x: side == .left ? displayFrame.minX : displayFrame.maxX - railWidth,
-            y: railTopY - peekHeight,
+            y: tabTopY(position: position) - Self.tabHeight,
             width: railWidth,
-            height: peekHeight
+            height: Self.tabHeight
         )
     }
 
-    /// The tab column parked fully outside the display edge.
-    public var railHiddenFrame: CGRect {
-        var frame = railVisibleFrame
-        frame.origin.x = side == .left ? displayFrame.minX - railWidth : displayFrame.maxX
-        return frame
+    /// The same tab parked fully outside the display edge, so the slide is a
+    /// pure translation.
+    public func tabHiddenFrame(position: Double) -> CGRect {
+        offEdge(tabVisibleFrame(position: position))
+    }
+
+    /// `frame` pushed sideways until it sits entirely outside the configured
+    /// screen edge, keeping its size and its vertical placement. Every hidden
+    /// frame is this, so a slide is always a pure horizontal translation of
+    /// wherever the window actually is.
+    public func offEdge(_ frame: CGRect) -> CGRect {
+        var hidden = frame
+        hidden.origin.x = side == .left ? displayFrame.minX - frame.width : displayFrame.maxX
+        return hidden
     }
 
     // MARK: - Card window
@@ -185,19 +252,12 @@ public struct PanelGeometry: Equatable, Sendable {
         min(max(cardHeight, 1), max(available.height, 1))
     }
 
-    /// Top edge of tab `index`. The index is clamped to the tabs that exist, so
-    /// a stale selection cannot place the card off the stack.
-    public func tabTopY(index: Int) -> CGFloat {
-        let clamped = min(max(index, 0), max(noteCount - 1, 0))
-        return railTopY - CGFloat(clamped) * Self.tabPitch
-    }
-
-    /// The compact card for tab `index`: top-aligned with that tab, pushed back
-    /// up when the tab sits too low for a whole card to fit below it, and never
-    /// leaving the usable box on either end.
-    public func cardVisibleFrame(selectedIndex index: Int) -> CGRect {
+    /// The compact card for the tab at `tabPosition`: top-aligned with that tab,
+    /// pushed back up when the tab sits too low for a whole card to fit below
+    /// it, and never leaving the usable box on either end.
+    public func cardVisibleFrame(tabPosition: Double) -> CGRect {
         let height = clampedCardHeight
-        let wanted = tabTopY(index: index)
+        let wanted = tabTopY(position: tabPosition)
         let top = min(max(wanted, available.y + height), available.y + available.height)
         let x = side == .left
             ? displayFrame.minX + railWidth
@@ -207,9 +267,7 @@ public struct PanelGeometry: Equatable, Sendable {
 
     /// The card parked fully outside the display edge, same size and height as
     /// the visible one so the slide is a pure translation.
-    public func cardHiddenFrame(selectedIndex index: Int) -> CGRect {
-        var frame = cardVisibleFrame(selectedIndex: index)
-        frame.origin.x = side == .left ? displayFrame.minX - cardWidth : displayFrame.maxX
-        return frame
+    public func cardHiddenFrame(tabPosition: Double) -> CGRect {
+        offEdge(cardVisibleFrame(tabPosition: tabPosition))
     }
 }

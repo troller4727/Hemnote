@@ -89,6 +89,91 @@ final class PanelStateMachineTests: XCTestCase {
         XCTAssertNil(PanelState.peeking.selectedNoteID)
     }
 
+    // MARK: - Clicking a tab
+
+    func testClickingATabOpensItsNote() {
+        var machine = peeking()
+        XCTAssertEqual(
+            machine.handle(.toggleNote(id: noteA, pinned: false)),
+            [.cancelReveal, .cancelHide, .present(expanded: true), .activateApp]
+        )
+        XCTAssertEqual(machine.state, .open(noteA))
+    }
+
+    /// The second click on the open tab closes only the card. The tabs stay
+    /// peeking; nothing is dismissed.
+    func testClickingTheOpenTabAgainClosesOnlyTheCard() {
+        var machine = open(noteA)
+        XCTAssertEqual(
+            machine.handle(.toggleNote(id: noteA, pinned: false)),
+            [.cancelReveal, .cancelHide, .present(expanded: false)]
+        )
+        XCTAssertEqual(machine.state, .peeking)
+    }
+
+    func testClickingTheClosedTabAThirdTimeOpensItAgain() {
+        var machine = open(noteA)
+        machine.handle(.toggleNote(id: noteA, pinned: false))
+        XCTAssertEqual(machine.state, .peeking)
+        machine.handle(.toggleNote(id: noteA, pinned: false))
+        XCTAssertEqual(machine.state, .open(noteA), "the tab must reopen its own note")
+    }
+
+    /// The card also closes from `pinned`, and the note's own persisted pin flag
+    /// is not part of this transition - only `togglePin` writes it - so the next
+    /// click reopens the note pinned.
+    func testClickingAPinnedTabClosesTheCardAndReopensItStillPinned() {
+        var machine = open(noteA)
+        machine.handle(.togglePin)
+        XCTAssertEqual(machine.state, .pinned(noteA))
+        XCTAssertEqual(
+            machine.handle(.toggleNote(id: noteA, pinned: true)),
+            [.cancelReveal, .cancelHide, .present(expanded: false)]
+        )
+        XCTAssertEqual(machine.state, .peeking)
+        machine.handle(.toggleNote(id: noteA, pinned: true))
+        XCTAssertEqual(machine.state, .pinned(noteA), "the note's stored pin must survive the close")
+    }
+
+    func testClickingADifferentTabSwitchesTheOneCardInsteadOfClosingIt() {
+        var machine = open(noteA)
+        XCTAssertEqual(
+            machine.handle(.toggleNote(id: noteB, pinned: false)),
+            [.cancelReveal, .cancelHide, .present(expanded: true), .activateApp]
+        )
+        XCTAssertEqual(machine.state, .open(noteB))
+        XCTAssertEqual(machine.state.selectedNoteID, noteB, "only one note is ever selected")
+    }
+
+    func testClickingADifferentTabWhilePinnedFollowsThatNotesOwnPin() {
+        var machine = open(noteA)
+        machine.handle(.togglePin)
+        machine.handle(.toggleNote(id: noteB, pinned: false))
+        XCTAssertEqual(machine.state, .open(noteB), "an unpinned note must not inherit the previous note's pin")
+    }
+
+    func testClickingATabWhilePeekingOpensRatherThanCloses() {
+        var machine = peeking()
+        machine.handle(.toggleNote(id: noteA, pinned: false))
+        XCTAssertEqual(machine.state, .open(noteA))
+    }
+
+    /// The menu bar opens a note outright - it must never toggle a note the user
+    /// asked for closed again.
+    func testTheMenuCommandOpensAnAlreadyOpenNoteInsteadOfClosingIt() {
+        var machine = open(noteA)
+        machine.handle(.selectNote(id: noteA, pinned: false))
+        XCTAssertEqual(machine.state, .open(noteA))
+    }
+
+    func testAClosedCardStillHidesAfterThePointerLeaves() {
+        var machine = open(noteA)
+        machine.handle(.toggleNote(id: noteA, pinned: false))
+        XCTAssertEqual(machine.handle(.pointerLeftEverything), [.scheduleHide])
+        XCTAssertEqual(machine.handle(.hideDelayElapsed), [.dismiss])
+        XCTAssertEqual(machine.state, .hidden)
+    }
+
     // MARK: - Pinning
 
     func testPinnedPanelSurvivesThePointerLeaving() {

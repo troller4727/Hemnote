@@ -43,6 +43,10 @@ public enum PanelEvent: Equatable, Sendable {
     /// `pinned` is the note's persisted flag, so a pinned note selected after a
     /// relaunch comes back pinned and an unpinned one does not inherit the pin.
     case selectNote(id: UUID, pinned: Bool)
+    /// A click on a note's tab. Opens the note, or - when that note's card is
+    /// already the one on screen - closes just the card and leaves the tabs
+    /// peeking.
+    case toggleNote(id: UUID, pinned: Bool)
     case togglePin
     case escapePressed
     case clickedOutside
@@ -122,6 +126,18 @@ public struct PanelStateMachine: Sendable {
             revealArmed = false
             state = pinned ? .pinned(id) : .open(id)
             return [.cancelReveal, .cancelHide, .present(expanded: true), .activateApp]
+
+        case .toggleNote(let id, let pinned):
+            // A second click on the open tab collapses the card back to the
+            // peeking tabs. Only the panel state changes: the note's persisted
+            // pin flag is untouched, so clicking the tab again reopens it exactly
+            // as it was, pinned or not.
+            guard state.selectedNoteID == id else {
+                return handle(.selectNote(id: id, pinned: pinned))
+            }
+            revealArmed = false
+            state = .peeking
+            return [.cancelReveal, .cancelHide, .present(expanded: false)]
 
         case .togglePin:
             switch state {

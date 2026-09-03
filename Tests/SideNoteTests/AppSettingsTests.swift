@@ -218,6 +218,112 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(seen, [0.25])
     }
 
+    // MARK: - Per-tab positions
+
+    func testANoteWithNoStoredPositionReadsBackNothing() {
+        XCTAssertNil(AppSettings(defaults: defaults).tabPosition(for: UUID()))
+    }
+
+    func testATabPositionSurvivesARelaunch() {
+        let a = UUID()
+        let b = UUID()
+        let settings = AppSettings(defaults: defaults)
+        settings.setTabPosition(0.25, for: a)
+        settings.setTabPosition(0.8, for: b)
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.tabPosition(for: a), 0.25)
+        XCTAssertEqual(reloaded.tabPosition(for: b), 0.8)
+        XCTAssertNil(reloaded.tabPosition(for: UUID()))
+    }
+
+    func testStoringOneTabsPositionLeavesEveryOtherAlone() {
+        let a = UUID()
+        let b = UUID()
+        let settings = AppSettings(defaults: defaults)
+        settings.setTabPosition(0.25, for: a)
+        settings.setTabPosition(0.8, for: b)
+        settings.setTabPosition(0.4, for: b)
+        XCTAssertEqual(settings.tabPosition(for: a), 0.25, "only the dragged tab may move")
+        XCTAssertEqual(settings.tabPosition(for: b), 0.4)
+    }
+
+    func testATabPositionIsClampedToTheNormalizedRange() {
+        let id = UUID()
+        let settings = AppSettings(defaults: defaults)
+        settings.setTabPosition(4.2, for: id)
+        XCTAssertEqual(settings.tabPosition(for: id), 1)
+        settings.setTabPosition(-1, for: id)
+        XCTAssertEqual(settings.tabPosition(for: id), 0)
+        settings.setTabPosition(.nan, for: id)
+        XCTAssertEqual(settings.tabPosition(for: id), 0, "a broken value falls back to the top, not off the screen")
+    }
+
+    func testDeletingANotesPositionForgetsOnlyThatNote() {
+        let a = UUID()
+        let b = UUID()
+        let settings = AppSettings(defaults: defaults)
+        settings.setTabPosition(0.25, for: a)
+        settings.setTabPosition(0.8, for: b)
+        settings.setTabPosition(nil, for: a)
+        XCTAssertNil(settings.tabPosition(for: a))
+        XCTAssertEqual(settings.tabPosition(for: b), 0.8)
+        XCTAssertNil(AppSettings(defaults: defaults).tabPosition(for: a), "the removal must persist too")
+    }
+
+    func testForgettingAPositionThatWasNeverStoredWritesNothing() {
+        let settings = AppSettings(defaults: defaults)
+        var notifications = 0
+        settings.onChange = { notifications += 1 }
+        settings.setTabPosition(nil, for: UUID())
+        XCTAssertEqual(notifications, 0)
+        XCTAssertNil(defaults.object(forKey: AppSettings.Key.tabPositions))
+    }
+
+    /// One hand-edited entry must not strand a tab off screen, and must not
+    /// discard the placements around it either.
+    func testABrokenStoredEntryIsDroppedWithoutLosingTheRest() {
+        let good = UUID()
+        defaults.set(
+            [
+                good.uuidString: 0.5,
+                UUID().uuidString: "halfway",
+                UUID().uuidString: Double.nan,
+                "not-a-uuid": 0.5,
+                UUID().uuidString: 9.0
+            ] as [String: Any],
+            forKey: AppSettings.Key.tabPositions
+        )
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.tabPosition(for: good), 0.5)
+        for stored in [0.0, 0.5, 1.0] {
+            XCTAssertTrue(
+                AppSettings.positionRange.contains(stored),
+                "every surviving entry must be inside the normalized range"
+            )
+        }
+    }
+
+    /// A defaults domain written before tabs had their own placements has no key
+    /// at all, and every note simply falls back to the default layout.
+    func testAnOlderDefaultsDomainHasNoTabPositions() {
+        defaults.set(6.0, forKey: AppSettings.Key.triggerWidth)
+        defaults.set(0.6, forKey: AppSettings.Key.railPosition)
+        XCTAssertNil(defaults.object(forKey: AppSettings.Key.tabPositions))
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertNil(settings.tabPosition(for: UUID()))
+        XCTAssertEqual(settings.railPosition, 0.6, "the old whole-rail placement is kept, not discarded")
+        XCTAssertEqual(settings.triggerWidth, 6, "and every other setting survives untouched")
+    }
+
+    func testStoringATabPositionNotifiesObservers() {
+        let settings = AppSettings(defaults: defaults)
+        var notifications = 0
+        settings.onChange = { notifications += 1 }
+        settings.setTabPosition(0.25, for: UUID())
+        XCTAssertEqual(notifications, 1)
+    }
+
     func testSideOppositeMirrors() {
         XCTAssertEqual(PanelSide.left.opposite, .right)
         XCTAssertEqual(PanelSide.right.opposite, .left)

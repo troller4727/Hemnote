@@ -46,12 +46,26 @@ final class PanelCardGeometryTests: XCTestCase {
         [ScreenSnapshot(frame: display), bottomDock, leftDock]
     }
 
+    /// The card for the tab at `index` under the default layout.
+    private func card(_ g: PanelGeometry, _ index: Int) -> CGRect {
+        g.cardVisibleFrame(tabPosition: g.defaultTabPosition(index: index))
+    }
+
+    private func hiddenCard(_ g: PanelGeometry, _ index: Int) -> CGRect {
+        g.cardHiddenFrame(tabPosition: g.defaultTabPosition(index: index))
+    }
+
+    /// The tab window the card at `index` has to line up with.
+    private func tab(_ g: PanelGeometry, _ index: Int) -> CGRect {
+        g.tabVisibleFrame(position: g.defaultTabPosition(index: index))
+    }
+
     // MARK: - Size
 
     func testTheCardKeepsItsCompactSizeInsteadOfFillingTheScreen() {
         for side in PanelSide.allCases {
             let g = geometry(side, noteCount: 5)
-            let card = g.cardVisibleFrame(selectedIndex: 0)
+            let card = card(g, 0)
             XCTAssertEqual(card.width, cardWidth)
             XCTAssertEqual(card.height, cardHeight)
             XCTAssertLessThan(card.height, g.availableHeight, "the card is not a full-height editor")
@@ -68,7 +82,7 @@ final class PanelCardGeometryTests: XCTestCase {
 
     func testACardTallerThanTheScreenIsCappedToTheUsableBox() {
         let g = geometry(.right, bottomDock, noteCount: 3, cardHeight: 5_000)
-        let card = g.cardVisibleFrame(selectedIndex: 0)
+        let card = card(g, 0)
         XCTAssertEqual(card.height, g.availableHeight)
         XCTAssertEqual(card.maxY, bottomDock.visibleFrame.maxY - inset)
         XCTAssertEqual(card.minY, bottomDock.visibleFrame.minY + inset)
@@ -80,10 +94,10 @@ final class PanelCardGeometryTests: XCTestCase {
         for side in PanelSide.allCases {
             let g = geometry(side, noteCount: 8)
             for index in 0..<4 {
-                let card = g.cardVisibleFrame(selectedIndex: index)
+                let card = card(g, index)
                 XCTAssertEqual(
                     card.maxY,
-                    g.railTopY - CGFloat(index) * pitch,
+                    tab(g, index).maxY,
                     "card for tab \(index) on \(side) must start at that tab"
                 )
             }
@@ -95,9 +109,9 @@ final class PanelCardGeometryTests: XCTestCase {
             for side in PanelSide.allCases {
                 let g = geometry(side, screen, noteCount: 4)
                 XCTAssertEqual(
-                    g.cardVisibleFrame(selectedIndex: 0).maxY,
-                    g.railVisibleFrame.maxY,
-                    "the open card and the tab stack share a top edge"
+                    card(g, 0).maxY,
+                    tab(g, 0).maxY,
+                    "the open card and its tab share a top edge"
                 )
             }
         }
@@ -105,8 +119,8 @@ final class PanelCardGeometryTests: XCTestCase {
 
     func testSelectingALowerTabMovesTheCardDownByOneTabPitch() {
         let g = geometry(.right, noteCount: 6)
-        let first = g.cardVisibleFrame(selectedIndex: 1)
-        let second = g.cardVisibleFrame(selectedIndex: 2)
+        let first = card(g, 1)
+        let second = card(g, 2)
         XCTAssertEqual(first.maxY - second.maxY, pitch)
         XCTAssertEqual(first.size, second.size)
     }
@@ -117,7 +131,7 @@ final class PanelCardGeometryTests: XCTestCase {
         for screen in screens {
             for side in PanelSide.allCases {
                 let g = geometry(side, screen, noteCount: 40)
-                let card = g.cardVisibleFrame(selectedIndex: 39)
+                let card = card(g, 39)
                 XCTAssertGreaterThanOrEqual(
                     card.minY,
                     screen.visibleFrame.minY + inset,
@@ -134,7 +148,7 @@ final class PanelCardGeometryTests: XCTestCase {
             for side in PanelSide.allCases {
                 let g = geometry(side, screen, noteCount: 60)
                 for index in 0..<60 {
-                    let card = g.cardVisibleFrame(selectedIndex: index)
+                    let card = card(g, index)
                     XCTAssertGreaterThanOrEqual(card.minY, screen.visibleFrame.minY + inset)
                     XCTAssertLessThanOrEqual(card.maxY, screen.visibleFrame.maxY - inset)
                 }
@@ -142,10 +156,11 @@ final class PanelCardGeometryTests: XCTestCase {
         }
     }
 
-    func testAnOutOfRangeIndexIsClampedToTheTabsThatExist() {
+    func testAnOutOfRangePositionIsClampedBeforeItReachesTheCard() {
         let g = geometry(.right, noteCount: 3)
-        XCTAssertEqual(g.cardVisibleFrame(selectedIndex: -5), g.cardVisibleFrame(selectedIndex: 0))
-        XCTAssertEqual(g.cardVisibleFrame(selectedIndex: 99), g.cardVisibleFrame(selectedIndex: 2))
+        XCTAssertEqual(g.cardVisibleFrame(tabPosition: -5), g.cardVisibleFrame(tabPosition: 0))
+        XCTAssertEqual(g.cardVisibleFrame(tabPosition: 99), g.cardVisibleFrame(tabPosition: 1))
+        XCTAssertEqual(g.cardVisibleFrame(tabPosition: .nan), g.cardVisibleFrame(tabPosition: 0))
     }
 
     // MARK: - Note counts
@@ -153,9 +168,9 @@ final class PanelCardGeometryTests: XCTestCase {
     func testWithOneNoteTheCardSitsAtTheTopTabOnBothEdges() {
         for side in PanelSide.allCases {
             let g = geometry(side, noteCount: 1)
-            let card = g.cardVisibleFrame(selectedIndex: 0)
-            XCTAssertEqual(card.maxY, g.railTopY)
-            XCTAssertEqual(g.railVisibleFrame.height, pitch, "one note still peeks at one tab")
+            let card = card(g, 0)
+            XCTAssertEqual(card.maxY, tab(g, 0).maxY)
+            XCTAssertEqual(tab(g, 0).height, PanelGeometry.tabHeight, "one note still peeks at one tab")
         }
     }
 
@@ -164,27 +179,27 @@ final class PanelCardGeometryTests: XCTestCase {
     func testWithNoNotesTheGeometryStillProducesAValidCardRect() {
         let g = geometry(.right, noteCount: 0)
         XCTAssertFalse(g.hasPeekContent)
-        let card = g.cardVisibleFrame(selectedIndex: 0)
+        let card = card(g, 0)
         XCTAssertEqual(card.height, cardHeight)
-        XCTAssertEqual(card.maxY, g.railTopY)
+        XCTAssertEqual(card.maxY, tab(g, 0).maxY)
     }
 
-    func testManyNotesStillPlaceEveryCardBesideTheRail() {
+    func testManyNotesStillPlaceEveryCardBesideTheTabColumn() {
         let g = geometry(.right, noteCount: 200)
         for index in [0, 5, 50, 199] {
-            XCTAssertEqual(g.cardVisibleFrame(selectedIndex: index).maxX, display.maxX - rail)
+            XCTAssertEqual(card(g, index).maxX, display.maxX - rail)
         }
     }
 
     // MARK: - Edges and mirroring
 
-    func testTheCardAbutsTheRailOnBothEdges() {
+    func testTheCardAbutsItsTabOnBothEdges() {
         for side in PanelSide.allCases {
             let g = geometry(side, noteCount: 5)
-            let card = g.cardVisibleFrame(selectedIndex: 2)
-            let rail = g.railVisibleFrame
+            let card = card(g, 2)
+            let rail = tab(g, 2)
             if side == .right {
-                XCTAssertEqual(card.maxX, rail.minX, "the card meets the tab column, with no gap")
+                XCTAssertEqual(card.maxX, rail.minX, "the card meets its tab, with no gap")
                 XCTAssertEqual(card.minX, display.maxX - self.rail - cardWidth)
             } else {
                 XCTAssertEqual(card.minX, rail.maxX)
@@ -196,8 +211,8 @@ final class PanelCardGeometryTests: XCTestCase {
     func testCardsMirrorAcrossSides() {
         for count in [1, 5, 200] {
             for index in [0, 1, count - 1] {
-                let left = geometry(.left, leftDock, noteCount: count).cardVisibleFrame(selectedIndex: index)
-                let right = geometry(.right, leftDock, noteCount: count).cardVisibleFrame(selectedIndex: index)
+                let left = card(geometry(.left, leftDock, noteCount: count), index)
+                let right = card(geometry(.right, leftDock, noteCount: count), index)
                 XCTAssertEqual(left.size, right.size)
                 XCTAssertEqual(left.origin.y, right.origin.y)
                 XCTAssertEqual(left.minX - display.minX, display.maxX - right.maxX)
@@ -209,8 +224,8 @@ final class PanelCardGeometryTests: XCTestCase {
         for side in PanelSide.allCases {
             let g = geometry(side, noteCount: 6)
             for index in [0, 3, 5] {
-                let visible = g.cardVisibleFrame(selectedIndex: index)
-                let hidden = g.cardHiddenFrame(selectedIndex: index)
+                let visible = card(g, index)
+                let hidden = hiddenCard(g, index)
                 XCTAssertEqual(visible.size, hidden.size)
                 XCTAssertEqual(visible.origin.y, hidden.origin.y)
                 if side == .right {
@@ -222,21 +237,51 @@ final class PanelCardGeometryTests: XCTestCase {
         }
     }
 
-    // MARK: - Following a moved rail
+    // MARK: - Following a moved tab
 
-    /// The card is aligned to its tab, so moving the rail must move the card by
-    /// exactly the same amount - otherwise the open note detaches from its tab.
-    /// A one-pitch card is short enough that the bottom clamp never has to lift
-    /// it off its tab; that clamp has its own tests below.
-    func testTheCardFollowsTheRailToEveryPlacement() {
+    /// The card is aligned to *one* tab, so it must land on that tab's top edge
+    /// at every placement the tab can be dragged to, on both edges and every
+    /// screen shape. A card no taller than a tab is short enough that the bottom
+    /// clamp never has to lift it off its tab; that clamp has its own tests
+    /// below.
+    func testTheCardLandsOnItsTabAtEveryPlacement() {
+        for screen in screens {
+            for side in PanelSide.allCases {
+                for position in [0.0, 0.17, 0.5, 0.83, 1.0] {
+                    let g = geometry(side, screen, noteCount: 4, cardHeight: PanelGeometry.tabHeight)
+                    XCTAssertEqual(
+                        g.cardVisibleFrame(tabPosition: position).maxY,
+                        g.tabVisibleFrame(position: position).maxY,
+                        "a tab at \(position) on \(side) lost its card"
+                    )
+                }
+            }
+        }
+    }
+
+    /// Dragging one tab must not drag the card of a different note: the card
+    /// frame is a function of the selected tab's placement alone.
+    func testTheCardIgnoresEveryTabButTheSelectedOne() {
+        let g = geometry(.right, noteCount: 4, cardHeight: PanelGeometry.tabHeight)
+        let selected = g.defaultTabPosition(index: 1)
+        let before = g.cardVisibleFrame(tabPosition: selected)
+        // Whatever any other tab does, the same selected placement gives the
+        // same card.
+        XCTAssertEqual(g.cardVisibleFrame(tabPosition: selected), before)
+        XCTAssertNotEqual(g.cardVisibleFrame(tabPosition: g.defaultTabPosition(index: 2)), before)
+    }
+
+    /// The default layout is the old whole-rail one, so the card still follows
+    /// every tab of a rail placed anywhere on the edge.
+    func testTheCardFollowsTheDefaultLayoutToEveryRailPlacement() {
         for screen in screens {
             for side in PanelSide.allCases {
                 for position in [0.0, 0.5, 1.0] {
-                    let g = geometry(side, screen, noteCount: 4, cardHeight: pitch, railPosition: position)
+                    let g = geometry(side, screen, noteCount: 4, cardHeight: PanelGeometry.tabHeight, railPosition: position)
                     for index in 0..<4 {
                         XCTAssertEqual(
-                            g.cardVisibleFrame(selectedIndex: index).maxY,
-                            g.railVisibleFrame.maxY - CGFloat(index) * pitch,
+                            card(g, index).maxY,
+                            tab(g, index).maxY,
                             "tab \(index) on \(side) at \(position) lost its card"
                         )
                     }
@@ -245,23 +290,23 @@ final class PanelCardGeometryTests: XCTestCase {
         }
     }
 
-    func testMovingTheRailMovesTheOpenCardByTheSameAmount() {
+    func testMovingATabMovesItsOpenCardByTheSameAmount() {
         let top = geometry(.right, noteCount: 3, railPosition: 0)
         let bottom = geometry(.right, noteCount: 3, railPosition: 1)
-        let railDrop = top.railVisibleFrame.maxY - bottom.railVisibleFrame.maxY
-        let cardDrop = top.cardVisibleFrame(selectedIndex: 0).maxY - bottom.cardVisibleFrame(selectedIndex: 0).maxY
+        let railDrop = tab(top, 0).maxY - tab(bottom, 0).maxY
+        let cardDrop = card(top, 0).maxY - card(bottom, 0).maxY
         XCTAssertGreaterThan(railDrop, 0)
         XCTAssertEqual(cardDrop, railDrop)
-        XCTAssertEqual(top.cardVisibleFrame(selectedIndex: 0).size, bottom.cardVisibleFrame(selectedIndex: 0).size)
+        XCTAssertEqual(card(top, 0).size, card(bottom, 0).size)
     }
 
-    func testTheCardStaysInsideTheUsableFrameHoweverTheRailIsPlaced() {
+    func testTheCardStaysInsideTheUsableFrameHoweverTheTabIsPlaced() {
         for screen in screens {
             for side in PanelSide.allCases {
                 for position in [0.0, 0.25, 0.5, 0.75, 1.0] {
                     let g = geometry(side, screen, noteCount: 6, cardHeight: 500, railPosition: position)
                     for index in 0..<6 {
-                        let card = g.cardVisibleFrame(selectedIndex: index)
+                        let card = card(g, index)
                         XCTAssertGreaterThanOrEqual(card.minY, screen.visibleFrame.minY + inset)
                         XCTAssertLessThanOrEqual(card.maxY, screen.visibleFrame.maxY - inset)
                     }
@@ -272,38 +317,37 @@ final class PanelCardGeometryTests: XCTestCase {
 
     /// A card taller than the room below a bottom-placed rail is pushed back up
     /// rather than hanging off the screen; it keeps its full height.
-    func testATallCardOnABottomPlacedRailIsPushedUpNotShrunk() {
+    func testATallCardOnABottomPlacedTabIsPushedUpNotShrunk() {
         let g = geometry(.right, noteCount: 2, cardHeight: 500, railPosition: 1)
-        let card = g.cardVisibleFrame(selectedIndex: 0)
+        let card = card(g, 0)
         XCTAssertEqual(card.height, 500)
-        XCTAssertGreaterThan(card.maxY, g.railVisibleFrame.maxY, "the clamp lifted the card off its tab")
+        XCTAssertGreaterThan(card.maxY, tab(g, 0).maxY, "the clamp lifted the card off its tab")
         XCTAssertEqual(card.minY, display.minY + inset)
     }
 
-    func testAMovedRailDoesNotMoveTheCardSideways() {
+    func testAMovedTabDoesNotMoveTheCardSideways() {
         for side in PanelSide.allCases {
             for position in [0.0, 0.4, 1.0] {
                 let g = geometry(side, noteCount: 3, railPosition: position)
-                let card = g.cardVisibleFrame(selectedIndex: 1)
+                let card = card(g, 1)
                 if side == .right {
                     XCTAssertEqual(card.maxX, display.maxX - rail)
                 } else {
                     XCTAssertEqual(card.minX, display.minX + rail)
                 }
-                XCTAssertEqual(g.cardHiddenFrame(selectedIndex: 1).origin.y, card.origin.y)
-                XCTAssertEqual(g.cardHiddenFrame(selectedIndex: 1).size, card.size)
+                XCTAssertEqual(hiddenCard(g, 1).origin.y, card.origin.y)
+                XCTAssertEqual(hiddenCard(g, 1).size, card.size)
             }
         }
     }
 
-    /// The two windows are shrink-wrapped, so together they cover far less of
-    /// the screen than one window spanning their union would.
-    func testTheTwoWindowsCoverLessThanTheirBoundingUnion() {
+    /// Every window is shrink-wrapped, so together they cover far less of the
+    /// screen than one window spanning their union would.
+    func testTheShrinkWrappedWindowsCoverLessThanTheirBoundingUnion() {
         let g = geometry(.right, noteCount: 12)
-        let rail = g.railVisibleFrame
-        let card = g.cardVisibleFrame(selectedIndex: 0)
-        let union = rail.union(card)
-        let painted = rail.width * rail.height + card.width * card.height
+        let frames = (0..<12).map { tab(g, $0) } + [card(g, 0)]
+        let union = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
+        let painted = frames.reduce(0) { $0 + $1.width * $1.height }
         XCTAssertLessThan(
             painted,
             union.width * union.height,
