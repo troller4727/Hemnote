@@ -11,7 +11,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 108 tests, 0 failures |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 116 tests, 0 failures |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -19,7 +19,7 @@ All commands run from a clean checkout of this worktree.
 
 | Required coverage | Suite | Tests |
 | --- | --- | --- |
-| Left and right visible/hidden panel geometry | `PanelGeometryTests` | 9 |
+| Left and right visible/hidden panel geometry | `PanelGeometryTests` | 17 |
 | Switching side while peeking and while a note is open | `PanelStateMachineTests` | `testSwitchingSideWhilePeeking…`, `…WhileANoteIsOpen…`, `…WhilePinned…`, `…WhileHidden…` |
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
@@ -28,8 +28,8 @@ All commands run from a clean checkout of this worktree.
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
 
 Suite totals: `AppSettingsTests` 14, `EdgeMonitorTests` 13, `NoteStoreTests` 17,
-`PanelGeometryTests` 9, `PanelStateMachineTests` 28, `PanelWindowTests` 5,
-`PresentationFenceTests` 5, `ScreenEdgeResolverTests` 17. Total 108.
+`PanelGeometryTests` 17, `PanelStateMachineTests` 28, `PanelWindowTests` 5,
+`PresentationFenceTests` 5, `ScreenEdgeResolverTests` 17. Total 116.
 
 Tests use no timers and no sleeps: `PanelStateMachine` takes timer expiry as an
 input event, and `EdgeMonitor` classifies injected pointer locations against
@@ -53,7 +53,7 @@ Recording. No global keyboard monitor and no `CGEventTap` is installed.
 
 ## Codex review findings — status
 
-Seven defects were confirmed by an independent Codex review. All seven are
+Eight defects were confirmed by independent Codex reviews. All eight are
 fixed on this branch. The rightmost column separates what this run proved from
 what still needs a human or an automation client on real hardware.
 
@@ -66,6 +66,7 @@ what still needs a human or an automation client on real hardware.
 | 5 | The dismiss animation's completion unconditionally ordered the panel out, so a rapid present after a dismiss was hidden by the stale completion | `PresentationFence` issues a monotonic token per present/dismiss; the completion orders out only while its token is current | **Verified.** 5 tests in `PresentationFenceTests` cover the stale-token, burst, and never-reused cases |
 | 6 | `ScreenEdgeResolver` rejected an entire display edge when a neighbour overlapped any part of its height, killing the exposed portion of a partially shared edge | `isEdgeExposed(at:of:in:side:)` replaces the display-wide check and is evaluated at the pointer's `y`; `triggeredScreenIndex` uses it. The display-wide API is gone — nothing needed it | **Verified.** 6 new tests in `ScreenEdgeResolverTests` cover short, tall, and vertically offset neighbours and the half-open segment boundaries |
 | 7 | Only a global mouse-down monitor existed, so a click in another SideNote window such as Settings was never treated as `clickedOutside` | A local mouse-down monitor was added; both monitors route through `handleClick(at:)`, which emits `clickedOutside` only when the click misses the visible panel | **Verified.** 5 tests in `EdgeMonitorTests` cover clicks inside the panel, in another SideNote window, just outside the edge, and while hidden |
+| 8 | `PanelGeometry` took one rectangle for both axes and the controller passed `visibleFrame`, so with a left or right Dock the trigger zone stayed on the physical edge while the rail anchored to the Dock-inset edge | `PanelGeometry` now takes the whole `ScreenSnapshot`: X comes from `displayFrame` (`NSScreen.frame`), Y and height from `usableFrame` (`NSScreen.visibleFrame`), per the spec. The ambiguous single-rectangle initialiser is gone, so the two frames cannot be mixed up | **Verified.** 8 new tests in `PanelGeometryTests` cover left-Dock and right-Dock for both panel sides, a bottom Dock, and that the rail always intersects the trigger strip. Reverting X to `visibleFrame` fails 10 of them |
 
 ## Manual acceptance checklist — still manual
 
@@ -84,6 +85,7 @@ this headless run. Each row lists what to do and what to look for.
 | 8 | `로그인 시 실행` registers only after the user enables it | **Not run** | Confirm SideNote is absent from `System Settings → General → Login Items` before enabling. Enable `로그인 시 실행`; it appears. Disable it; it disappears. |
 | 9 | Reduce Motion uses an immediate transition | **Not run** | `System Settings → Accessibility → Display → Reduce Motion` on, then hover the edge. The rail appears without the slide. |
 | 10 | Light and dark appearance | **Not run** | Toggle `System Settings → Appearance`. The panel material, tab colors, and editor text stay legible in both. |
+| 13 | A left or right Dock does not detach the rail from the edge | **Not run — re-test for finding 8** | Move the Dock to the left, then to the right (`System Settings → Desktop & Dock → Position on screen`). For both `표시 위치` settings the rail must appear flush against the physical screen edge the pointer triggered, not offset by the Dock's width, and must still clear the menu bar vertically. |
 | 11 | Clicking in Settings hides an unpinned panel | **Not run — re-test for finding 7** | Open a note, then open `설정` and click inside it. The unpinned panel hides after the hide delay. Clicking inside the note editor must never hide it. |
 | 12 | Rapid hide-then-reveal leaves no stranded panel | **Not run — re-test for finding 5** | Move the pointer off the panel and back onto the edge within the hide delay, repeatedly. The panel must end up visible, never ordered out by the interrupted dismiss. |
 
@@ -92,7 +94,7 @@ this headless run. Each row lists what to do and what to look for.
 | Criterion | Status |
 | --- | --- |
 | Builds from a clean checkout | Met |
-| Automated tests pass | Met — 108/108 |
-| Manual checklist recorded with results | Recorded above; rows 1–12 still require a human on real hardware. The checklist is **not** marked passed |
+| Automated tests pass | Met — 116/116 |
+| Manual checklist recorded with results | Recorded above; rows 1–13 still require a human on real hardware. The checklist is **not** marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |

@@ -80,7 +80,7 @@ Changing the display side applies immediately, without relaunching.
 
 | Path | Role |
 | --- | --- |
-| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math |
+| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math: physical edge for X, usable frame for height |
 | `Sources/SideNote/ScreenEdgeResolver.swift` | Per-segment external vs. internal multi-display edge classification |
 | `Sources/SideNote/PanelState.swift` | `hidden`/`peeking`/`open`/`pinned` reducer and its effects |
 | `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone classification |
