@@ -101,6 +101,79 @@ final class NoteStoreTests: XCTestCase {
         XCTAssertEqual(note.displayTitle, "회의록")
     }
 
+    // MARK: - Store location
+
+    func testInMemoryStoreTouchesNoFile() {
+        XCTAssertNil(store.storeURL, "test stores must not reach the filesystem")
+    }
+
+    func testOnDiskStoreLivesInTheGivenAppSpecificDirectory() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SideNoteStoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let disk = try NoteStore(directory: directory)
+        try disk.createNote(title: "persisted")
+
+        let url = try XCTUnwrap(disk.storeURL)
+        XCTAssertEqual(url, directory.appendingPathComponent(NoteStore.storeFileName))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the store file must be written where we said")
+    }
+
+    func testOnDiskStoreCreatesAMissingDirectory() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SideNoteStoreTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("nested", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        _ = try NoteStore(directory: directory)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    func testOnDiskStoreDoesNotWriteAGenericDefaultStoreBesideItself() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SideNoteStoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let disk = try NoteStore(directory: directory)
+        try disk.createNote(title: "persisted")
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertFalse(
+            names.contains { $0.hasPrefix("default.store") },
+            "SwiftData must not fall back to the shared default.store: \(names)"
+        )
+        XCTAssertTrue(names.contains(NoteStore.storeFileName))
+    }
+
+    func testNotesSurviveReopeningTheSameDirectory() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SideNoteStoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let first = try NoteStore(directory: directory)
+        try first.createNote(title: "A")
+        let pinned = try first.createNote(title: "B")
+        try first.setPinned(true, on: pinned)
+        try first.setColor(.orange, on: pinned)
+
+        let reopened = try NoteStore(directory: directory)
+        let notes = try reopened.notes()
+        XCTAssertEqual(notes.map(\.title), ["A", "B"])
+        XCTAssertEqual(notes.last?.isPinned, true)
+        XCTAssertEqual(notes.last?.color, .orange)
+    }
+
+    func testDefaultDirectoryIsTheAppsOwnApplicationSupportFolder() throws {
+        let directory = try NoteStore.defaultDirectory()
+        XCTAssertEqual(directory.lastPathComponent, "SideNote")
+        XCTAssertEqual(
+            directory.deletingLastPathComponent().lastPathComponent,
+            "Application Support"
+        )
+    }
+
     func testPaletteIsFixedAndStable() {
         XCTAssertEqual(
             NoteColor.allCases.map(\.rawValue),

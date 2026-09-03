@@ -5,11 +5,43 @@ import SwiftData
 /// the rail and editor read the same objects.
 @MainActor
 public final class NoteStore {
+    /// File name inside the app's own Application Support directory. Without an
+    /// explicit URL SwiftData writes a shared `default.store` at the top of
+    /// Application Support, which is not ours to own.
+    public static let storeFileName = "SideNote.store"
+
     public let container: ModelContainer
     public var context: ModelContext { container.mainContext }
+    /// Where notes are written, or `nil` for an in-memory test store.
+    public let storeURL: URL?
 
-    public init(inMemory: Bool = false) throws {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: inMemory)
+    /// `~/Library/Application Support/SideNote`, created on demand.
+    public static func defaultDirectory() throws -> URL {
+        try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        .appendingPathComponent("SideNote", isDirectory: true)
+    }
+
+    /// - Parameters:
+    ///   - inMemory: tests use an isolated store that touches no file.
+    ///   - directory: overrides the Application Support location; the directory
+    ///     is created if missing and nothing already inside it is touched.
+    public init(inMemory: Bool = false, directory: URL? = nil) throws {
+        let configuration: ModelConfiguration
+        if inMemory {
+            storeURL = nil
+            configuration = ModelConfiguration(isStoredInMemoryOnly: true)
+        } else {
+            let folder = try directory ?? Self.defaultDirectory()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(Self.storeFileName)
+            storeURL = url
+            configuration = ModelConfiguration(url: url)
+        }
         container = try ModelContainer(for: Note.self, configurations: configuration)
     }
 
