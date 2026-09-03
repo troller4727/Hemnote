@@ -1,7 +1,8 @@
 # SideNote MVP verification
 
 Environment: macOS 26.6.2 (25G83), Xcode 26.6 (17F113), Swift 6.3.3,
-XcodeGen 2.46.0. Branch `macos-hover-notes`.
+XcodeGen 2.46.0. Branch `macos-hover-notes`, then
+`sidenote-rail-position-claude` for the draggable rail placement.
 
 ## Automated — completed
 
@@ -11,7 +12,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 226 tests, 0 failures (was 173 before the compact-card change) |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 257 tests, 0 failures (226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -35,15 +36,25 @@ All commands run from a clean checkout of this worktree.
 | External-vs-internal multi-display edge classification | `ScreenEdgeResolverTests`, `EdgeMonitorTests` | 17 + 19 |
 | Settings persistence, invalid-value fallback, and card-height defaults | `AppSettingsTests` | 16 |
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
+| Rail placement at top/middle/bottom, clamping, zero-slack, drag and reorder arithmetic, display changes | `RailPositionTests` | 22 |
+| The card follows the moved rail and stays clamped | `PanelCardGeometryTests` | `testTheCardFollowsTheRailToEveryPlacement`, `testMovingTheRailMovesTheOpenCardByTheSameAmount`, `testTheCardStaysInsideTheUsableFrameHoweverTheRailIsPlaced`, `testATallCardOnABottomPlacedRailIsPushedUpNotShrunk`, `testAMovedRailDoesNotMoveTheCardSideways` |
+| Rail-position persistence, default, and invalid-value fallback | `AppSettingsTests` | `testRailPositionIsClampedToTheNormalizedRange`, `testAnOutOfRangeStoredRailPositionIsClampedOnRead`, `testAnOlderDefaultsDomainKeepsTheRailAtTheTop`, `testChangingTheRailPositionNotifiesObserversWithTheStoredValue`, `testValuesPersistAcrossInstances` |
 
 Suite totals: `AppSettingsTests` 16, `BodyTextViewBoxTests` 7,
 `ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownEditingTests` 20,
 `MarkdownParserTests` 24, `MarkdownTextViewCoordinatorTests` 1,
 `NoteEditorFocusTests` 1, `NoteEditorModeTests` 6,
-`NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 16,
+`NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 21,
 `PanelGeometryTests` 27, `PanelStateMachineTests` 28, `PanelWindowTests` 6,
-`PresentationFenceTests` 5, `ScreenEdgeResolverTests` 17. Total 226, up from 173
-before the compact-card change.
+`PresentationFenceTests` 5, `RailPositionTests` 22,
+`ScreenEdgeResolverTests` 17. Total 257, up from 226 before the draggable rail
+placement and 173 before the compact-card change.
+
+The draggable rail added tests only; no pre-existing assertion was weakened. The
+one existing test that had to change is `PanelCardGeometryTests`'
+`testTheCardFollowsTheRailToEveryPlacement`, which is new, and every other
+pre-existing geometry test still passes unchanged because the default rail
+position is `0` — exactly the top anchor those tests already pinned.
 
 Only the assertions that pinned the *replaced* behavior changed:
 `PanelGeometryTests` lost `testTheExpandedEditorKeepsTheFullUsableHeight` and
@@ -266,14 +277,20 @@ this headless run. Each row lists what to do and what to look for.
 | 22 | The card stays inside the screen for a low tab | **Not run — new** | With enough notes to fill the rail, open the last tab. The card must be pushed back up so its bottom stays above the Dock, keeping its full height. |
 | 23 | Markdown controls insert at the caret | **Partly passed by Codex** | The live **B** control inserted `**BOLD**` at the caret and preview rendered it as bold. Selection-preserving toggle, checklist insertion, and `⌘Z` remain manual; their pure/native bridge paths are covered automatically. |
 | 24 | The card height preference applies live | **Not run — new** | With a note open, change `카드 높이` in `설정`. The open card resizes without a relaunch and stays inside the usable frame. |
+| 25 | Dragging the tab stack moves the whole rail | **Not run — new** | Peek the rail, press on any tab, and drag down. The whole stack follows the pointer smoothly, with no queued slide, and stays where it is released. Repeat upward. Read the rail's AX value (identifier `note-rail`) back: it reports the placement as a percentage. |
+| 26 | A completed drag does not open a note | **Not run — new** | Drag the rail from a tab of an *unselected* note and release. No card opens. Then click the same tab without moving: its card opens. |
+| 27 | The open card follows the rail during a drag | **Not run — new** | Open a note, then drag the rail. The card moves with its tab for the whole drag and never detaches; near the bottom it is pushed back up rather than leaving the screen. |
+| 28 | The placement survives a relaunch | **Not run — new** | Drag the rail to the middle, quit from the menu bar, relaunch, and peek. The rail comes back where it was left. |
+| 29 | A full tab stack cannot be dragged | **Not run — new** | Create enough notes to fill the usable height, then drag the rail. Nothing moves, and the tabs stay inside the menu bar and Dock. |
+| 30 | `Option`-drag still reorders | **Not run — new** | With three notes peeking, hold `Option` and drag the middle tab to the top. The order changes, the rail does *not* move, and the new order survives a relaunch. |
 
 ## Definition of done
 
 | Criterion | Status |
 | --- | --- |
 | Builds from a clean checkout | Met |
-| Automated tests pass | Met — 226/226 |
-| Manual checklist recorded with results | Recorded above; rows 2, 3, 16 and 20 passed, rows 14, 15, 18 and 23 partly passed, and rows 17, 19, 21, 22 and 24 remain unrun. The remaining hardware scenarios are not marked passed |
+| Automated tests pass | Met — 257/257 |
+| Manual checklist recorded with results | Recorded above; rows 2, 3, 16 and 20 passed, rows 14, 15, 18 and 23 partly passed, and rows 17, 19, 21, 22, 24 and the new rows 25-30 remain unrun. The remaining hardware scenarios are not marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |
 
@@ -339,3 +356,71 @@ was rechecked as zero. The original `panelSide=left` setting was also restored.
 
 Checklist rows 21, 22 and 24 remain manual runtime checks, along with the
 hardware/system scenarios called out above.
+
+## Draggable rail placement — what is proven and what is not
+
+Added on `sidenote-rail-position-claude` from `388bf88`.
+
+### Proven automatically
+
+| Claim | Evidence |
+| --- | --- |
+| The default is still the top | `RailPositionTests.testTheDefaultIsStillTheTop`; `AppSettings.defaultRailPosition == PanelGeometry.defaultRailPosition == 0`. Every pre-existing top-anchor assertion in `PanelGeometryTests` and `PanelCardGeometryTests` still passes untouched |
+| Top, middle and bottom land where they should | `testTopMiddleAndBottomLandWhereTheyShould`, `testTheRailMovesDownAsThePositionGrows` |
+| The rail never leaves the usable box | `testTheRailNeverLeavesTheUsableBox` — three screen shapes × both edges × three note counts × five positions |
+| A full tab stack cannot move | `testTabsThatFillTheHeightLeaveNoRoomToMove` (`railSlack == 0`, identical frames at `0` and `1`), and `testAFullScreenTallStackIsExactlyTheZeroSlackBoundary` for the boundary just short of it |
+| The drag arithmetic is a fraction of the slack, clamped at both ends | `testDraggingDownIncreasesThePositionByTheFractionOfTheSlack`, `testADragPastEitherEndStopsAtTheEnd`, `testADragWithNoSlackKeepsThePositionItStartedFrom` |
+| A stored placement means the same thing on another display | `testAStoredPositionStaysProportionalOnADifferentDisplay`, `testTheSameDragCoversTheSameFractionOnAnyDisplay`, `testABottomDockShrinksTheTravelWithoutChangingTheFraction` |
+| A broken or out-of-range value never reaches a frame | `testAnOutOfRangeOrBrokenPositionIsClampedBeforeItReachesAFrame` (`NaN`, `∞`, `-3`, `42`), plus the `AppSettings` read/write clamps |
+| Persistence and the older-defaults case | `AppSettingsTests.testValuesPersistAcrossInstances`, `testAnOlderDefaultsDomainKeepsTheRailAtTheTop` |
+| The card follows the rail and stays clamped | The five `PanelCardGeometryTests` rows listed above |
+| Left/right mirroring survives every placement | `testLeftAndRightStillMirrorAtEveryPosition`, `testTheHorizontalEdgeAndSizeAreUntouchedByThePosition`, `testAMovedRailDoesNotMoveTheCardSideways` |
+| The reorder arithmetic lands a tab on the row the drag chose | `testTheMoveOffsetLandsTheTabOnTheRowTheDragChose` replays all 25 from/to pairs through `Array.move(fromOffsets:toOffset:)` |
+| The `VStack` layout still sums to the window height | `testTheTabStackLaysOutToExactlyTheWindowHeight`, and an offscreen render of `RailView` in a real `KeyablePanel` (3 notes, 32 × 300 pt) produced a document view of exactly 300 pt — `3 × tabPitch`, so the tabs and the card cannot drift apart |
+
+### Not provable here
+
+- That a physical press-and-drag on a tab moves the window smoothly, that a
+  release without movement still opens the note, and that `Option`-drag reorders.
+  These are AppKit event delivery, not arithmetic. Checklist rows 25, 26, 27
+  and 30.
+- That the placement is still correct after a real relaunch. Row 28.
+
+### Deliberate design decisions
+
+- **Normalized, not absolute.** The stored value is a fraction of the *free*
+  room, so the rail keeps its relative placement when the display changes, when
+  the Dock moves, and when the note count changes. An absolute point offset would
+  put the rail off a smaller screen.
+- **No queued animation during the drag.** `PanelCoordinator.reposition` sets the
+  frames directly. Reusing `present` would queue a 210 ms ease-out per frame and
+  lag behind the pointer. The 210 ms slide is unchanged for reveal and dismiss.
+- **Screen coordinates, not `DragGesture.translation`.** The rail window moves
+  under the pointer as it is dragged, taking the view's coordinate space with it,
+  so the reported translation collapses back toward zero and the rail stalls.
+  `RailDrag` measures against `NSEvent.mouseLocation` instead.
+- **One gesture, three outcomes.** A `Button` plus a simultaneous drag would fire
+  the button on mouse-up at the end of a drag, opening a note the user only meant
+  to move. `RailView` uses a single `DragGesture(minimumDistance: 0)` and decides
+  once, at 3 points of travel, between click / rail move / reorder.
+- **Gesture trade-off.** The `List` row drag-and-drop that used to reorder tabs is
+  gone, because the tabs are now the rail's own drag handle. Reordering is the
+  same drag with `Option` held and snaps to the nearest row. It has no live
+  drop-indicator; it applies on release. Stored note order and rail placement stay
+  separate concepts — moving the rail never renumbers a note.
+
+### Accessibility identifiers added
+
+- `note-rail` keeps its identifier and now carries the label `노트 탭` and an
+  `AXValue` of the placement as a percentage, so a runtime check can read the
+  rail's position back without measuring window frames.
+- `note-tab-<uuid>` is unchanged, and each tab keeps its `.isButton` /
+  `.isSelected` traits and an accessibility action that selects the note, even
+  though it is no longer a SwiftUI `Button`.
+
+### Runtime data safety
+
+No SideNote app was launched and no on-disk note store was opened for this
+change. The only rendering check hosted `RailView` against an **in-memory**
+`NoteStore`. The user's `~/Library/Application Support/SideNote` directory was
+neither read nor written.

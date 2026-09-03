@@ -26,6 +26,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.hideDelayMilliseconds, 400)
         XCTAssertEqual(settings.panelWidth, 285)
         XCTAssertEqual(settings.cardHeight, 300)
+        XCTAssertEqual(settings.railPosition, 0, "the rail starts at the top, as it always did")
         XCTAssertFalse(settings.launchAtLogin)
     }
 
@@ -41,6 +42,7 @@ final class AppSettingsTests: XCTestCase {
         settings.triggerWidth = 12
         settings.panelWidth = 500
         settings.cardHeight = 420
+        settings.railPosition = 0.62
         settings.revealDelayMilliseconds = 200
         settings.hideDelayMilliseconds = 900
         settings.launchAtLogin = true
@@ -50,6 +52,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(reloaded.triggerWidth, 12)
         XCTAssertEqual(reloaded.panelWidth, 500)
         XCTAssertEqual(reloaded.cardHeight, 420)
+        XCTAssertEqual(reloaded.railPosition, 0.62, "the dragged placement must survive a relaunch")
         XCTAssertEqual(reloaded.revealDelayMilliseconds, 200)
         XCTAssertEqual(reloaded.hideDelayMilliseconds, 900)
         XCTAssertTrue(reloaded.launchAtLogin)
@@ -177,6 +180,42 @@ final class AppSettingsTests: XCTestCase {
         }
         settings.panelWidth = 420
         XCTAssertEqual(persisted, [420], "the write must land before the notification")
+    }
+
+    // MARK: - Rail position
+
+    func testRailPositionIsClampedToTheNormalizedRange() {
+        let settings = AppSettings(defaults: defaults)
+        settings.railPosition = 4.2
+        XCTAssertEqual(settings.railPosition, 1)
+        settings.railPosition = -1
+        XCTAssertEqual(settings.railPosition, 0)
+        settings.railPosition = .nan
+        XCTAssertEqual(settings.railPosition, 0, "a broken value falls back to the top, not off the screen")
+    }
+
+    func testAnOutOfRangeStoredRailPositionIsClampedOnRead() {
+        defaults.set(9.0, forKey: AppSettings.Key.railPosition)
+        XCTAssertEqual(AppSettings(defaults: defaults).railPosition, 1)
+        defaults.set("halfway", forKey: AppSettings.Key.railPosition)
+        XCTAssertEqual(AppSettings(defaults: defaults).railPosition, 0, "a non-numeric value is not trusted")
+    }
+
+    /// A defaults domain written before the rail could be moved has no key, and
+    /// must simply read back the top.
+    func testAnOlderDefaultsDomainKeepsTheRailAtTheTop() {
+        defaults.set(6.0, forKey: AppSettings.Key.triggerWidth)
+        XCTAssertNil(defaults.object(forKey: AppSettings.Key.railPosition))
+        XCTAssertEqual(AppSettings(defaults: defaults).railPosition, AppSettings.defaultRailPosition)
+        XCTAssertEqual(AppSettings.defaultRailPosition, PanelGeometry.defaultRailPosition)
+    }
+
+    func testChangingTheRailPositionNotifiesObserversWithTheStoredValue() {
+        let settings = AppSettings(defaults: defaults)
+        var seen: [Double] = []
+        settings.onChange = { [defaults] in seen.append(defaults!.double(forKey: AppSettings.Key.railPosition)) }
+        settings.railPosition = 0.25
+        XCTAssertEqual(seen, [0.25])
     }
 
     func testSideOppositeMirrors() {

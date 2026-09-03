@@ -44,6 +44,37 @@ current note in the same card and re-aligns it to the new tab.
 - `Escape` hides an unpinned panel. Clicking outside hides it after the same
   delay. Editing must never close the panel unexpectedly.
 
+### Vertical placement of the rail
+
+The tab stack does not have to live at the top of the edge.
+
+- The whole rail is draggable by its tabs. Pressing anywhere on the stack and
+  moving vertically slides the rail - and the open card with it - to a new place
+  on the same edge, where it stays.
+- There is no separate drag handle and no rail background. A permanent slab
+  beside the tabs would swallow clicks meant for the app underneath, which is the
+  one thing the shrink-wrapped rail exists to avoid.
+- A press that never travels more than 3 points is still an ordinary click and
+  opens its note. A completed drag never opens a note.
+- The placement is persisted as a **normalized** `0...1` fraction of the free
+  vertical room, not a point offset: `0` is flush with the top of the usable
+  frame, `1` flush with the bottom. Default `0`, which is exactly where the rail
+  used to be nailed. A defaults domain written before the key existed reads the
+  default back; nothing is migrated.
+- The rail is clamped completely inside the usable vertical area at every
+  position. Once the tabs fill the available height there is no free room left
+  and dragging moves nothing - the movement degrades to zero rather than pushing
+  tabs off screen.
+- Because it is a fraction of the free room, the same stored value places the
+  rail proportionally on a different display, at a different note count, and with
+  or without a Dock.
+- The rail and the card move together during the drag, without the reveal slide's
+  queued animation. The value is written to settings once, at drag end.
+- Reordering tabs is the same gesture with `Option` held. The mode is decided
+  once, when the drag is recognised, so releasing the key mid-drag does not
+  switch it. Vertical placement and stored note order stay separate concepts:
+  moving the rail never renumbers a note.
+
 ### Multiple displays and Spaces
 
 - Use the display containing the pointer at the moment the trigger fires.
@@ -67,9 +98,9 @@ current note in the same card and re-aligns it to the new tab.
   the peek rail exists to avoid.
 - The peek window must not activate the app merely because it appears.
 - While peeking, the rail is shrink-wrapped to the tab stack's exact height and
-  top-anchored inside the usable frame, capped to the usable height. A
-  full-height window that is merely transparent is not acceptable: it would still
-  intercept clicks along the whole screen edge.
+  placed inside the usable frame by the user's rail position, capped to the
+  usable height. A full-height window that is merely transparent is not
+  acceptable: it would still intercept clicks along the whole screen edge.
 - With no notes, edge hover shows no window at all.
 - Clicks are classified against *every* on-screen edge window, by window
   identity for local events and by frame for events from other applications.
@@ -103,7 +134,7 @@ The MVP supports:
 - edit title and Markdown body with autosave
 - switch the body between `편집` and `미리보기`
 - delete with confirmation
-- reorder tabs
+- reorder tabs (`Option`-drag a tab)
 - select tab color from a small fixed palette
 - pin/unpin the current note
 
@@ -153,12 +184,14 @@ data model should not prevent adding them later.
 - Run as a menu-bar utility without a normal Dock icon by default.
 - Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
 - Settings: display side, trigger width, reveal delay, hide delay, card width,
-  card height, and `로그인 시 실행`.
+  card height, and `로그인 시 실행`. The rail's vertical placement is persisted
+  too, but it is set by dragging the rail, not from the settings form.
 - Default side: right.
 - Default card width: 285 points; user range: 280...600.
 - Default card height: 300 points; user range: 200...700. A defaults domain
   written before this key existed simply reads the default back - nothing is
   migrated.
+- Default rail position: 0 (top); stored range 0...1.
 - Register launch-at-login with `SMAppService.mainApp` only after the user enables
   the setting.
 
@@ -172,7 +205,8 @@ data model should not prevent adding them later.
 - The hidden edge shows nothing. Peeking shows only the colored tabs and their
   short titles - no rail background, no material slab, and no `+` button.
 - Opening shows one compact card whose top edge meets the selected tab's top
-  edge, clamped so it never leaves the usable frame. It never becomes a
+  edge - wherever the user has placed the rail - clamped so it never leaves the
+  usable frame. It never becomes a
   full-screen-height editor. The tabs stay attached beside it.
 - The selected tab and its open card share one pastel; unselected tabs sit one
   shade back.
@@ -192,7 +226,8 @@ data model should not prevent adding them later.
 
 - `EdgeMonitor`: event monitors, pointer/display resolution, trigger decisions.
 - `PanelGeometry`: pure calculations for the rail and card frames, hidden and
-  visible, on both edges.
+  visible, on both edges, including the rail's vertical placement, the drag
+  arithmetic behind it, and the reorder row arithmetic.
 - `PanelCoordinator`: AppKit lifecycle and animation for both panels only.
 - `MarkdownEditing`: pure Markdown source insertions and their caret rules.
 - `NoteStore`: SwiftData CRUD and ordering.
@@ -207,6 +242,11 @@ Automated tests must cover:
 - left and right visible/hidden rail geometry
 - the peeking height for zero, one, and many notes, its top anchor, and the
   usable-height cap that turns into scrolling
+- the rail's vertical placement at top, middle, and bottom; its clamping inside
+  the usable frame on several screen shapes; the zero-slack case where a full
+  tab stack cannot move; the drag-to-position arithmetic; and the fact that the
+  card follows the rail to every placement
+- rail-position persistence, its default, and its invalid-value fallback
 - the card's alignment to the selected tab and its clamping inside the visible
   screen, on both edges, for zero, one, and many notes
 - the pure Markdown insertion transformations and their caret rules
@@ -235,6 +275,10 @@ Manual acceptance checklist:
   produce a stranded or permanently visible panel.
 - No protected macOS permission prompt appears.
 - Relaunch preserves notes, order, colors, pin state, and settings.
+- Dragging the tab stack up or down moves the whole rail there and leaves it
+  there; the open card stays aligned to its tab throughout.
+- A completed drag does not open a note, and a plain click still does.
+- The dragged placement survives quitting and relaunching the app.
 - With one note the peek window is one tab tall, not full height, and clicks
   beside it reach the app underneath.
 - An open card is compact, aligned to its tab, and clicks above and below it

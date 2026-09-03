@@ -29,14 +29,16 @@ final class PanelCardGeometryTests: XCTestCase {
         _ side: PanelSide,
         _ screen: ScreenSnapshot? = nil,
         noteCount: Int,
-        cardHeight: CGFloat? = nil
+        cardHeight: CGFloat? = nil,
+        railPosition: Double = 0
     ) -> PanelGeometry {
         PanelGeometry(
             side: side,
             screen: screen ?? ScreenSnapshot(frame: display),
             cardWidth: cardWidth,
             cardHeight: cardHeight ?? self.cardHeight,
-            noteCount: noteCount
+            noteCount: noteCount,
+            railPosition: railPosition
         )
     }
 
@@ -216,6 +218,80 @@ final class PanelCardGeometryTests: XCTestCase {
                 } else {
                     XCTAssertEqual(hidden.maxX, display.minX, "a hidden card ends at the edge")
                 }
+            }
+        }
+    }
+
+    // MARK: - Following a moved rail
+
+    /// The card is aligned to its tab, so moving the rail must move the card by
+    /// exactly the same amount - otherwise the open note detaches from its tab.
+    /// A one-pitch card is short enough that the bottom clamp never has to lift
+    /// it off its tab; that clamp has its own tests below.
+    func testTheCardFollowsTheRailToEveryPlacement() {
+        for screen in screens {
+            for side in PanelSide.allCases {
+                for position in [0.0, 0.5, 1.0] {
+                    let g = geometry(side, screen, noteCount: 4, cardHeight: pitch, railPosition: position)
+                    for index in 0..<4 {
+                        XCTAssertEqual(
+                            g.cardVisibleFrame(selectedIndex: index).maxY,
+                            g.railVisibleFrame.maxY - CGFloat(index) * pitch,
+                            "tab \(index) on \(side) at \(position) lost its card"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func testMovingTheRailMovesTheOpenCardByTheSameAmount() {
+        let top = geometry(.right, noteCount: 3, railPosition: 0)
+        let bottom = geometry(.right, noteCount: 3, railPosition: 1)
+        let railDrop = top.railVisibleFrame.maxY - bottom.railVisibleFrame.maxY
+        let cardDrop = top.cardVisibleFrame(selectedIndex: 0).maxY - bottom.cardVisibleFrame(selectedIndex: 0).maxY
+        XCTAssertGreaterThan(railDrop, 0)
+        XCTAssertEqual(cardDrop, railDrop)
+        XCTAssertEqual(top.cardVisibleFrame(selectedIndex: 0).size, bottom.cardVisibleFrame(selectedIndex: 0).size)
+    }
+
+    func testTheCardStaysInsideTheUsableFrameHoweverTheRailIsPlaced() {
+        for screen in screens {
+            for side in PanelSide.allCases {
+                for position in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                    let g = geometry(side, screen, noteCount: 6, cardHeight: 500, railPosition: position)
+                    for index in 0..<6 {
+                        let card = g.cardVisibleFrame(selectedIndex: index)
+                        XCTAssertGreaterThanOrEqual(card.minY, screen.visibleFrame.minY + inset)
+                        XCTAssertLessThanOrEqual(card.maxY, screen.visibleFrame.maxY - inset)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A card taller than the room below a bottom-placed rail is pushed back up
+    /// rather than hanging off the screen; it keeps its full height.
+    func testATallCardOnABottomPlacedRailIsPushedUpNotShrunk() {
+        let g = geometry(.right, noteCount: 2, cardHeight: 500, railPosition: 1)
+        let card = g.cardVisibleFrame(selectedIndex: 0)
+        XCTAssertEqual(card.height, 500)
+        XCTAssertGreaterThan(card.maxY, g.railVisibleFrame.maxY, "the clamp lifted the card off its tab")
+        XCTAssertEqual(card.minY, display.minY + inset)
+    }
+
+    func testAMovedRailDoesNotMoveTheCardSideways() {
+        for side in PanelSide.allCases {
+            for position in [0.0, 0.4, 1.0] {
+                let g = geometry(side, noteCount: 3, railPosition: position)
+                let card = g.cardVisibleFrame(selectedIndex: 1)
+                if side == .right {
+                    XCTAssertEqual(card.maxX, display.maxX - rail)
+                } else {
+                    XCTAssertEqual(card.minX, display.minX + rail)
+                }
+                XCTAssertEqual(g.cardHiddenFrame(selectedIndex: 1).origin.y, card.origin.y)
+                XCTAssertEqual(g.cardHiddenFrame(selectedIndex: 1).size, card.size)
             }
         }
     }

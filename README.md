@@ -69,14 +69,35 @@ launch). SideNote never reads or writes the shared
 | New note | Menu bar → `새 노트` (⌘N), or card footer → `⋯` → `새 노트` |
 | Insert Markdown | Card footer: `#` heading, **B** bold, *I* italic, `</>` inline code, bullet list, checklist, link |
 | Render Markdown | Card footer → eye icon; the pencil returns to the source |
-| Reorder tabs | Drag a tab up or down |
+| Move the whole rail | Drag the tab stack up or down; it stays where you drop it |
+| Reorder tabs | `Option`-drag a tab up or down |
 | Tab color | Card footer → `⋯` → `탭 색상` |
 | Delete | Card footer → `⋯` → `삭제`, then confirm |
 
 Peeking shows only the colored tabs: the window is exactly as tall as the tab
-stack and hangs from the top of the usable screen area, so clicks beside the tabs
-reach whatever is underneath. With no notes, edge hover shows nothing at all -
-create the first note from the menu bar.
+stack and hangs from wherever you last put it in the usable screen area, so
+clicks beside the tabs reach whatever is underneath. With no notes, edge hover
+shows nothing at all - create the first note from the menu bar.
+
+### Placing the rail
+
+The tabs are their own drag handle. Press anywhere on the stack and move up or
+down: the whole rail follows the pointer, the open card comes with it, and it
+stays there - across relaunches. Release without moving and it is still an
+ordinary click that opens the note; a drag never opens one. There is no separate
+handle to grab, on purpose: a slab beside the tabs would swallow clicks meant for
+the app underneath.
+
+The placement is stored as a fraction of the free vertical room rather than a
+pixel offset, so it means the same thing on a laptop panel and an external
+display, with or without a Dock, and at any number of notes. It starts at the top
+and is clamped inside the usable area at both ends. Once you have enough notes to
+fill the height there is no free room left, and dragging simply moves nothing.
+
+Reordering is the same drag with `Option` held, which is the one gesture
+trade-off: the tabs now belong to the rail's own drag, so row drag-and-drop was
+replaced by an `Option`-drag that snaps to the nearest row. Tab order and rail
+placement stay entirely separate - moving the rail never renumbers a note.
 
 Opening a note adds a **second**, separate window: a compact 285 × 300 pt pastel
 card whose top edge meets the selected tab, clamped so it never leaves the
@@ -88,9 +109,10 @@ Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
 
 Settings (`설정`): `표시 위치` (왼쪽/오른쪽), trigger-zone width (2–16 pt),
 reveal delay, hide delay, card width (280–600 pt), card height (200–700 pt), and
-`로그인 시 실행`. Changing the display side applies immediately, without
-relaunching. A settings file written by an older build keeps every value it had
-and simply picks up the defaults for the new ones.
+`로그인 시 실행`. The rail's vertical placement is persisted alongside them but is
+set by dragging the rail, not from this form. Changing the display side applies
+immediately, without relaunching. A settings file written by an older build keeps
+every value it had and simply picks up the defaults for the new ones.
 
 ### Markdown
 
@@ -116,7 +138,7 @@ structure comes from a pure local parser; inline spans come from Foundation's
 
 | Path | Role |
 | --- | --- |
-| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math for both windows: physical edge for X, usable frame for height, tab stack for the peeking height, selected tab for the card's alignment |
+| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math for both windows: physical edge for X, usable frame for height, tab stack for the peeking height, the normalized rail position for where that stack sits, selected tab for the card's alignment, plus the drag and reorder arithmetic |
 | `Sources/SideNote/ScreenEdgeResolver.swift` | Per-segment external vs. internal multi-display edge classification |
 | `Sources/SideNote/PanelState.swift` | `hidden`/`peeking`/`open`/`pinned` reducer and its effects |
 | `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
@@ -128,7 +150,7 @@ structure comes from a pure local parser; inline spans come from Foundation's
 | `Sources/SideNote/NotePreviewView.swift` | Markdown preview and the edit/preview mode state |
 | `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation |
 | `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
-| `Sources/SideNote/RailView.swift` | The rail window's content: the tab stack |
+| `Sources/SideNote/RailView.swift` | The rail window's content: the tab stack, and the one gesture that separates a click, a rail drag, and an `Option` reorder |
 | `Sources/SideNote/NoteCardView.swift` | The card window's content: title, body, and the compact footer |
 | `Sources/SideNote/SettingsView.swift` | Settings form |
 | `Tests/SideNoteTests/` | Unit tests (no timers, no sleeps) |

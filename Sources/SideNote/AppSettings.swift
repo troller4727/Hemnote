@@ -14,6 +14,7 @@ public final class AppSettings {
         public static let hideDelay = "hideDelayMilliseconds"
         public static let panelWidth = "panelWidth"
         public static let cardHeight = "cardHeight"
+        public static let railPosition = "railPosition"
         public static let launchAtLogin = "launchAtLogin"
     }
 
@@ -30,6 +31,12 @@ public final class AppSettings {
     public static let defaultPanelWidth: Double = 285
     public static let cardHeightRange: ClosedRange<Double> = 200...700
     public static let defaultCardHeight: Double = 300
+    /// Vertical placement of the whole tab rail, as a fraction of the free room
+    /// left over inside the usable screen area: `0` is the top, `1` the bottom.
+    /// Normalized rather than a point offset, so the placement means the same
+    /// thing on a different display or after the note count changes.
+    public static let railPositionRange: ClosedRange<Double> = 0...1
+    public static let defaultRailPosition: Double = PanelGeometry.defaultRailPosition
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -43,6 +50,7 @@ public final class AppSettings {
     private var hideDelayStorage: Double
     private var panelWidthStorage: Double
     private var cardHeightStorage: Double
+    private var railPositionStorage: Double
     private var launchAtLoginStorage: Bool
 
     public init(defaults: UserDefaults = .standard) {
@@ -53,6 +61,7 @@ public final class AppSettings {
         hideDelayStorage = Self.read(defaults, Key.hideDelay, Self.defaultHideDelay, Self.hideDelayRange)
         panelWidthStorage = Self.read(defaults, Key.panelWidth, Self.defaultPanelWidth, Self.panelWidthRange)
         cardHeightStorage = Self.read(defaults, Key.cardHeight, Self.defaultCardHeight, Self.cardHeightRange)
+        railPositionStorage = Self.read(defaults, Key.railPosition, Self.defaultRailPosition, Self.railPositionRange)
         launchAtLoginStorage = defaults.bool(forKey: Key.launchAtLogin)
     }
 
@@ -98,6 +107,16 @@ public final class AppSettings {
         get { cardHeightStorage }
         set {
             persist(newValue, Key.cardHeight, Self.cardHeightRange) { cardHeightStorage = $0 }
+        }
+    }
+
+    /// Where the user dragged the rail. Absent from an older defaults domain,
+    /// which reads back as `defaultRailPosition` - the top, exactly where the
+    /// rail used to be nailed.
+    public var railPosition: Double {
+        get { railPositionStorage }
+        set {
+            persist(newValue, Key.railPosition, Self.railPositionRange) { railPositionStorage = $0 }
         }
     }
 

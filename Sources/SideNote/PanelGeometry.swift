@@ -7,7 +7,7 @@ import Foundation
 /// SideNote paints two shrink-wrapped windows rather than one wide slab:
 ///
 /// - the **rail**: a `railWidth` column, exactly as tall as the tab stack and
-///   top-anchored inside the usable frame;
+///   placed vertically by `railPosition` inside the usable frame;
 /// - the **card**: a compact note card beside the rail, top-aligned with the
 ///   selected tab and clamped inside the usable frame.
 ///
@@ -34,6 +34,11 @@ public struct PanelGeometry: Equatable, Sendable {
     public static let cornerRadius: CGFloat = 12
     /// Vertical breathing room so the rounded corners and shadow are visible.
     public static let verticalInset: CGFloat = 12
+    /// Where the tab stack sits between the top and the bottom of the usable
+    /// box: `0` is flush with the top, `1` flush with the bottom. Normalized on
+    /// purpose - a fraction of the free room means the same placement on a
+    /// laptop panel and a 5K display, and survives a display change unchanged.
+    public static let defaultRailPosition: Double = 0
 
     /// Distance between the tops of two consecutive tabs.
     public static var tabPitch: CGFloat { tabHeight + tabSpacing }
@@ -53,6 +58,9 @@ public struct PanelGeometry: Equatable, Sendable {
     public let noteCount: Int
     public let railWidth: CGFloat
     public let verticalInset: CGFloat
+    /// User-chosen vertical placement of the whole rail, `0` (top) to `1`
+    /// (bottom). Out-of-range values are clamped, never trusted.
+    public let railPosition: Double
 
     public init(
         side: PanelSide,
@@ -60,6 +68,7 @@ public struct PanelGeometry: Equatable, Sendable {
         cardWidth: CGFloat,
         cardHeight: CGFloat,
         noteCount: Int,
+        railPosition: Double = PanelGeometry.defaultRailPosition,
         railWidth: CGFloat = PanelGeometry.railWidth,
         verticalInset: CGFloat = PanelGeometry.verticalInset
     ) {
@@ -68,6 +77,7 @@ public struct PanelGeometry: Equatable, Sendable {
         self.cardWidth = cardWidth
         self.cardHeight = cardHeight
         self.noteCount = noteCount
+        self.railPosition = Self.clampRailPosition(railPosition)
         self.railWidth = railWidth
         self.verticalInset = verticalInset
     }
@@ -91,8 +101,50 @@ public struct PanelGeometry: Equatable, Sendable {
     /// Usable height after the vertical inset.
     public var availableHeight: CGFloat { available.height }
 
-    /// Top edge of the tab stack, and of the first tab.
-    public var railTopY: CGFloat { available.y + available.height }
+    /// Free vertical room the rail can be dragged through: everything in the
+    /// usable box the tab stack does not already occupy. Once the tabs fill the
+    /// height this is `0`, so dragging simply has nowhere to go.
+    public var railSlack: CGFloat { max(0, available.height - peekHeight) }
+
+    /// Top edge of the tab stack, and of the first tab. `railPosition` slides it
+    /// down through `railSlack`; at `0` it stays flush with the top, as it
+    /// always was.
+    public var railTopY: CGFloat {
+        available.y + available.height - railSlack * railPosition
+    }
+
+    /// The normalized position a drag of `dy` screen points lands on, starting
+    /// from `start`. SwiftUI reports a downward drag as positive `dy`, and the
+    /// rail moves down with it. With no slack the position cannot change.
+    public func railPosition(draggedBy dy: CGFloat, from start: Double) -> Double {
+        guard railSlack > 0 else { return Self.clampRailPosition(start) }
+        return Self.clampRailPosition(start + Double(dy / railSlack))
+    }
+
+    /// Clamp into `0...1`, mapping a non-finite value to the default rather
+    /// than letting it reach a frame.
+    public static func clampRailPosition(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultRailPosition }
+        return min(max(value, 0), 1)
+    }
+
+    /// Row a tab dragged by `dy` points should end up at, clamped to the tabs
+    /// that exist. `dy` is positive downward, and a tab dragged down lands on a
+    /// later row. Pure, so the reorder gesture needs no view to be tested.
+    public static func reorderRow(from index: Int, draggedBy dy: CGFloat, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let rows = Double(dy / tabPitch).rounded()
+        guard rows.isFinite else { return min(max(index, 0), count - 1) }
+        // Clamped as a Double first: converting an arbitrarily large one to Int
+        // would trap before the clamp could catch it.
+        return Int(min(max(Double(index) + rows, 0), Double(count - 1)))
+    }
+
+    /// `toOffset` for `Array.move(fromOffsets:toOffset:)`, which indexes the
+    /// list *before* the moved row is removed.
+    public static func moveOffset(from index: Int, to row: Int) -> Int {
+        row > index ? row + 1 : row
+    }
 
     /// Height of the tab stack, capped to the usable height. Past the cap the
     /// rail scrolls instead of growing off screen.
@@ -108,7 +160,8 @@ public struct PanelGeometry: Equatable, Sendable {
     // MARK: - Rail window
 
     /// The tab column while on screen: shrink-wrapped to the stack and hanging
-    /// from the top of the usable frame.
+    /// from `railTopY`, which the user's `railPosition` places inside the usable
+    /// frame.
     public var railVisibleFrame: CGRect {
         CGRect(
             x: side == .left ? displayFrame.minX : displayFrame.maxX - railWidth,

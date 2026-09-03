@@ -20,6 +20,10 @@ public final class SideNoteController {
     @ObservationIgnored private var coordinator: PanelCoordinator?
     @ObservationIgnored private var revealWork: DispatchWorkItem?
     @ObservationIgnored private var hideWork: DispatchWorkItem?
+    /// Rail placement while a drag is in flight, before it is persisted. The
+    /// live value wins over the stored one so the windows follow the pointer
+    /// without a settings write per frame.
+    @ObservationIgnored private var draggedRailPosition: Double?
 
     public init(settings: AppSettings, store: NoteStore) {
         self.settings = settings
@@ -121,6 +125,40 @@ public final class SideNoteController {
         refreshPlacement()
     }
 
+    // MARK: - Rail placement
+
+    /// Where the rail sits vertically: the in-flight drag if there is one,
+    /// otherwise the persisted setting.
+    public var railPosition: Double {
+        draggedRailPosition ?? settings.railPosition
+    }
+
+    /// Move the rail - and the open card with it - to `position` right now.
+    /// Nothing is persisted until `commitRailPosition()`.
+    public func moveRail(to position: Double) {
+        draggedRailPosition = PanelGeometry.clampRailPosition(position)
+        guard state.isVisible else { return }
+        coordinator?.reposition(
+            geometry: geometry,
+            selectedIndex: state.isExpanded ? selectedIndex : nil
+        )
+    }
+
+    /// End of a drag: store the placement so it survives relaunch.
+    public func commitRailPosition() {
+        guard let position = draggedRailPosition else { return }
+        draggedRailPosition = nil
+        settings.railPosition = position
+    }
+
+    /// Reorder driven by the rail's own drag gesture, which replaced the
+    /// `List` row drag when the whole rail became draggable.
+    public func moveTab(at index: Int, draggedBy dy: CGFloat) {
+        let row = PanelGeometry.reorderRow(from: index, draggedBy: dy, count: notes.count)
+        guard row != index else { return }
+        move(fromOffsets: IndexSet(integer: index), toOffset: PanelGeometry.moveOffset(from: index, to: row))
+    }
+
     public var selectedNote: Note? {
         guard let id = state.selectedNoteID else { return nil }
         return notes.first { $0.id == id }
@@ -210,7 +248,8 @@ public final class SideNoteController {
             screen: screen,
             cardWidth: CGFloat(settings.panelWidth),
             cardHeight: CGFloat(settings.cardHeight),
-            noteCount: notes.count
+            noteCount: notes.count,
+            railPosition: railPosition
         )
     }
 

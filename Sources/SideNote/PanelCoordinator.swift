@@ -96,6 +96,24 @@ public final class PanelCoordinator {
         }
     }
 
+    /// Re-place the windows that are already on screen, immediately.
+    ///
+    /// Used while the user drags the rail: `present` would queue a 210 ms
+    /// ease-out per frame, and sixty queued slides a second lag behind the
+    /// pointer instead of following it.
+    public func reposition(geometry: PanelGeometry, selectedIndex: Int?) {
+        if let rail = railPanel, rail.isVisible {
+            rail.setFrame(geometry.railVisibleFrame, display: true)
+        }
+        if let selectedIndex { lastSelectedIndex = selectedIndex }
+        if let card = cardPanel, card.isVisible {
+            card.setFrame(
+                geometry.cardVisibleFrame(selectedIndex: selectedIndex ?? lastSelectedIndex),
+                display: true
+            )
+        }
+    }
+
     public func dismiss(geometry: PanelGeometry) {
         guard isVisible else { return }
         let token = fence.next()
