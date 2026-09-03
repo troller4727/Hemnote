@@ -1,0 +1,199 @@
+import AppKit
+import Foundation
+import Observation
+import ServiceManagement
+import SwiftUI
+
+/// Wires settings, notes, edge monitoring, and the panel together. Owns the
+/// reveal/hide timers; all interaction rules live in `PanelStateMachine`.
+@MainActor
+@Observable
+public final class SideNoteController {
+    public let settings: AppSettings
+    public let store: NoteStore
+
+    public private(set) var notes: [Note] = []
+    public private(set) var state: PanelState = .hidden
+
+    @ObservationIgnored private var machine = PanelStateMachine()
+    @ObservationIgnored private let monitor = EdgeMonitor()
+    @ObservationIgnored private var coordinator: PanelCoordinator?
+    @ObservationIgnored private var revealWork: DispatchWorkItem?
+    @ObservationIgnored private var hideWork: DispatchWorkItem?
+
+    public init(settings: AppSettings, store: NoteStore) {
+        self.settings = settings
+        self.store = store
+        reload()
+    }
+
+    // MARK: - Lifecycle
+
+    public func start() {
+        // The panel content is rendered lazily; the retained cycle here lives
+        // for the whole app session by design.
+        // ponytail: app-lifetime singleton, break the cycle only if SideNote
+        // ever needs to tear the controller down at runtime.
+        let coordinator = PanelCoordinator(content: PanelRootView(controller: self))
+        self.coordinator = coordinator
+
+        monitor.onEvent = { [weak self] event in self?.dispatch(event) }
+        monitor.panelFrameProvider = { [weak self] in self?.coordinator?.visibleFrame }
+        monitor.shouldHandleEscape = { [weak self] in
+            guard let self else { return false }
+            return self.state.isVisible && !self.state.isPinned
+        }
+        monitor.configurationProvider = { [weak self] in
+            guard let self else { return EdgeMonitor.Configuration(side: .right, triggerWidth: 6) }
+            return EdgeMonitor.Configuration(
+                side: self.settings.side,
+                triggerWidth: CGFloat(self.settings.triggerWidth)
+            )
+        }
+        settings.onChange = { [weak self] in self?.settingsChanged() }
+        monitor.start()
+    }
+
+    public func stop() {
+        monitor.stop()
+        revealWork?.cancel()
+        hideWork?.cancel()
+        coordinator?.teardown()
+        coordinator = nil
+    }
+
+    // MARK: - Notes
+
+    public func reload() {
+        notes = (try? store.notes()) ?? []
+    }
+
+    public func newNote() {
+        guard let note = try? store.createNote() else { return }
+        reload()
+        select(note)
+    }
+
+    public func select(_ note: Note) {
+        dispatch(.selectNote(note.id))
+    }
+
+    public func revealRail() {
+        dispatch(.revealNow)
+    }
+
+    public func togglePin() {
+        guard let id = state.selectedNoteID, let note = notes.first(where: { $0.id == id }) else { return }
+        dispatch(.togglePin)
+        try? store.setPinned(state.isPinned, on: note)
+        reload()
+    }
+
+    public func delete(_ note: Note) {
+        let id = note.id
+        try? store.delete(note)
+        reload()
+        dispatch(.noteDeleted(id))
+    }
+
+    /// Autosave hook for the editor: SwiftData already tracks the edit, this
+    /// stamps `updatedAt` and flushes without refetching on every keystroke.
+    public func touch(_ note: Note) {
+        try? store.update(note)
+    }
+
+    public func setColor(_ color: NoteColor, on note: Note) {
+        try? store.setColor(color, on: note)
+        reload()
+    }
+
+    public func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        try? store.move(fromOffsets: source, toOffset: destination)
+        reload()
+    }
+
+    public var selectedNote: Note? {
+        guard let id = state.selectedNoteID else { return nil }
+        return notes.first { $0.id == id }
+    }
+
+    // MARK: - State machine plumbing
+
+    private func dispatch(_ event: PanelEvent) {
+        let effects = machine.handle(event)
+        state = machine.state
+        apply(effects)
+    }
+
+    private func apply(_ effects: [PanelEffect]) {
+        for effect in effects {
+            switch effect {
+            case .scheduleReveal:
+                schedule(&revealWork, after: settings.revealDelay) { [weak self] in
+                    self?.dispatch(.revealDelayElapsed)
+                }
+            case .cancelReveal:
+                revealWork?.cancel()
+                revealWork = nil
+            case .scheduleHide:
+                schedule(&hideWork, after: settings.hideDelay) { [weak self] in
+                    self?.dispatch(.hideDelayElapsed)
+                }
+            case .cancelHide:
+                hideWork?.cancel()
+                hideWork = nil
+            case .present(let expanded):
+                coordinator?.present(geometry: geometry, expanded: expanded)
+            case .dismiss:
+                coordinator?.dismiss(geometry: geometry)
+            case .activateApp:
+                coordinator?.activateForEditing()
+            }
+        }
+    }
+
+    private func schedule(
+        _ slot: inout DispatchWorkItem?,
+        after delay: TimeInterval,
+        _ body: @escaping @MainActor () -> Void
+    ) {
+        slot?.cancel()
+        let work = DispatchWorkItem { MainActor.assumeIsolated(body) }
+        slot = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func settingsChanged() {
+        syncLaunchAtLogin()
+        dispatch(.sideChanged)
+    }
+
+    /// The panel is placed on the display the trigger fired on.
+    private var geometry: PanelGeometry {
+        let screen = monitor.triggeredScreen
+            ?? NSScreen.main.map { ScreenSnapshot(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+            ?? ScreenSnapshot(frame: .zero)
+        return PanelGeometry(
+            side: settings.side,
+            screenFrame: screen.visibleFrame,
+            panelWidth: CGFloat(settings.panelWidth)
+        )
+    }
+
+    // MARK: - Launch at login
+
+    private func syncLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if settings.launchAtLogin {
+                guard service.status != .enabled else { return }
+                try service.register()
+            } else {
+                guard service.status == .enabled else { return }
+                try service.unregister()
+            }
+        } catch {
+            NSLog("SideNote: launch-at-login update failed: \(error.localizedDescription)")
+        }
+    }
+}
