@@ -78,6 +78,11 @@ struct MarkdownTextView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        // The representable intentionally survives tab switches so the text
+        // view keeps first-responder status. Its coordinator survives too, so
+        // refresh the binding before any later delegate callback can write to
+        // the note that used to be selected.
+        context.coordinator.update(text: $text)
         box.textView = textView
         textView.textColor = NSColor(context.environment.markdownInk)
         textView.insertionPointColor = NSColor(context.environment.markdownInk)
@@ -92,9 +97,13 @@ struct MarkdownTextView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
-        private let text: Binding<String>
+        private var text: Binding<String>
 
         init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func update(text: Binding<String>) {
             self.text = text
         }
 

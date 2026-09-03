@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import SideNote
 
@@ -77,5 +78,32 @@ final class BodyTextViewBoxTests: XCTestCase {
             XCTAssertEqual(box.insert(insertion), expected.text, "\(insertion)")
             XCTAssertEqual(textView.selectedRange(), expected.selection, "\(insertion)")
         }
+    }
+}
+
+/// `MarkdownTextView` stays alive across tab switches to preserve focus. Its
+/// delegate must nevertheless follow the newly selected note's binding.
+@MainActor
+final class MarkdownTextViewCoordinatorTests: XCTestCase {
+    func testCoordinatorWritesToTheCurrentNotesBindingAfterATabSwitch() {
+        var first = "first"
+        var second = "second"
+        let firstBinding = Binding(
+            get: { first },
+            set: { first = $0 }
+        )
+        let secondBinding = Binding(
+            get: { second },
+            set: { second = $0 }
+        )
+        let coordinator = MarkdownTextView.Coordinator(text: firstBinding)
+        let textView = NSTextView()
+
+        coordinator.update(text: secondBinding)
+        textView.string = "typed in second note"
+        coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: textView))
+
+        XCTAssertEqual(first, "first", "the previously selected note must not be overwritten")
+        XCTAssertEqual(second, "typed in second note")
     }
 }
