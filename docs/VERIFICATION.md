@@ -14,7 +14,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 290 tests, 0 failures (257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 294 tests, 0 failures (257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -37,6 +37,8 @@ All commands run from a clean checkout of this worktree.
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
 | External-vs-internal multi-display edge classification | `ScreenEdgeResolverTests`, `EdgeMonitorTests` | 17 + 19 |
 | Settings persistence, invalid-value fallback, card-height defaults, and per-tab placements | `AppSettingsTests` | 26 |
+| Existing tab positions remain fixed across create, delete, and reorder | `SideNoteControllerTabPlacementTests` | 3 |
+| Card uses one uniform radius on all four corners | `NoteCardShapeTests` | 1 |
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
 | Tab placement at top/middle/bottom, clamping, zero-slack, drag and reorder arithmetic, display changes, the legacy fallback layout, and drop resolution | `TabPositionTests` | 36 |
 | The card follows its own moved tab and stays clamped | `PanelCardGeometryTests` | `testTheCardLandsOnItsTabAtEveryPlacement`, `testTheCardIgnoresEveryTabButTheSelectedOne`, `testTheCardFollowsTheDefaultLayoutToEveryRailPlacement`, `testMovingATabMovesItsOpenCardByTheSameAmount`, `testTheCardStaysInsideTheUsableFrameHoweverTheTabIsPlaced`, `testATallCardOnABottomPlacedTabIsPushedUpNotShrunk`, `testAMovedTabDoesNotMoveTheCardSideways` |
@@ -47,10 +49,10 @@ Suite totals: `AppSettingsTests` 26, `BodyTextViewBoxTests` 7,
 `ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownEditingTests` 20,
 `MarkdownParserTests` 24, `MarkdownTextViewCoordinatorTests` 1,
 `NoteEditorFocusTests` 1, `NoteEditorModeTests` 6,
-`NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 23,
+`NoteCardShapeTests` 1, `NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 23,
 `PanelGeometryTests` 24, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
-`PresentationFenceTests` 5, `TabPositionTests` 36,
-`ScreenEdgeResolverTests` 17. Total 290, up from 257 before independent tab
+`PresentationFenceTests` 5, `SideNoteControllerTabPlacementTests` 3,
+`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 294, up from 257 before independent tab
 placement, 226 before the draggable rail placement, and 173 before the
 compact-card change.
 
@@ -474,7 +476,9 @@ closes just its card, and the card is rounded evenly on all four corners.
 | A drop on free room is honoured exactly, and so is one on a packed edge | `testADropOnEmptyRoomStaysExactlyWhereItLanded`, `testADropOnACompletelyFullEdgeIsLeftWhereItLanded` |
 | The card follows only its own tab | `PanelCardGeometryTests.testTheCardLandsOnItsTabAtEveryPlacement`, `testTheCardIgnoresEveryTabButTheSelectedOne`, plus the four pre-existing clamp/mirror rows |
 | Placements persist, survive a relaunch, and are pruned with the note | `AppSettingsTests.testATabPositionSurvivesARelaunch`, `testDeletingANotesPositionForgetsOnlyThatNote`, `testForgettingAPositionThatWasNeverStoredWritesNothing` |
-| Storage is migration-safe | `testAnOlderDefaultsDomainHasNoTabPositions` — no `tabPositions` key, every note falls back to the default layout, the old `railPosition` is *kept* rather than discarded, and the other settings are untouched. `testABrokenStoredEntryIsDroppedWithoutLosingTheRest` drops a non-numeric, a `NaN`, a non-UUID key and an out-of-range value without losing the good entry |
+| Legacy positions remain stable when notes change | `SideNoteControllerTabPlacementTests` creates, deletes, and reorders notes from a nonzero legacy rail anchor and proves every unaffected tab keeps its exact pre-operation position |
+| The card uses one radius on all four corners | `NoteCardShapeTests.testCardUsesOneRadiusOnAllFourCorners` pins the card to a uniform `RoundedRectangle` with `PanelGeometry.cornerRadius` on both axes |
+| Storage is migration-safe | `testAnOlderDefaultsDomainHasNoTabPositions` proves the settings reader accepts an absent key and keeps the old `railPosition`; controller startup then materializes each fallback position in `UserDefaults` without changing the SwiftData schema or note records. `testABrokenStoredEntryIsDroppedWithoutLosingTheRest` drops a non-numeric, a `NaN`, a non-UUID key and an out-of-range value without losing the good entry |
 | Clicking the open tab closes only its card and reopens it | `PanelStateMachineTests.testClickingTheOpenTabAgainClosesOnlyTheCard` (asserts `.present(expanded: false)`, not `.dismiss`), `testClickingTheClosedTabAThirdTimeOpensItAgain` |
 | The toggle works from `pinned` without corrupting the persisted pin | `testClickingAPinnedTabClosesTheCardAndReopensItStillPinned`. The machine has no path that writes `Note.isPinned`; only `SideNoteController.togglePin()` calls `NoteStore.setPinned` |
 | Clicking a different tab still switches the one card | `testClickingADifferentTabSwitchesTheOneCardInsteadOfClosingIt`, `testClickingADifferentTabWhilePinnedFollowsThatNotesOwnPin`, `testOnlyOneNoteIsEverSelected` |
@@ -494,10 +498,11 @@ closes just its card, and the card is rounded evenly on all four corners.
   With no notes there are no windows at all.
 - **Placements live in `UserDefaults`, not in the note.** A new SwiftData field
   would mean migrating the user's on-disk `SideNote.store`; a `tabPositions`
-  dictionary keyed by note id means an older defaults domain simply has no key
-  and every note reads back the default layout. Nothing is migrated and the store
-  is never opened. Entries are validated one at a time so a hand-edited domain
-  cannot strand a tab off screen and one bad entry cannot discard the rest.
+  dictionary keyed by note id avoids that schema change. An older defaults
+  domain starts with no key, renders the legacy layout, then records those
+  positions individually so later note-count changes cannot shift them. Entries
+  are validated one at a time so a hand-edited domain cannot strand a tab off
+  screen and one bad entry cannot discard the rest.
 - **`railPosition` is kept and still read.** It is no longer written by anything,
   but it anchors the fallback layout, so a user who had already dragged the whole
   rail down finds their tabs exactly where they left them rather than back at the
@@ -542,30 +547,36 @@ closes just its card, and the card is rounded evenly on all four corners.
   `note-md-*`, `note-more-menu`, `note-new-button`, `note-color-menu` and
   `note-delete-button` are unchanged.
 
-### Remaining physical checks
+### Independent runtime integration — completed where the locked desktop allowed
 
-These are behaviors synthetic assertions cannot establish, and this change was
-**not** exercised at runtime on a real display:
+Codex launched a separately identified Debug build with three seeded notes and
+observed its real status-level `NSPanel` windows through Window Server. The test
+controller ran a timed sequence because the Mac was at `loginwindow`: physical
+mouse events were correctly intercepted by the lock screen, which was not
+bypassed.
 
-1. Dragging one tab moves only that tab, and the others visibly stay put.
-2. Dragging the selected tab carries its card; dragging any other tab does not.
-3. A dropped tab left on top of another shows a clickable strip of both.
-4. Clicks in the gaps between separated tabs reach the app underneath — the
-   click-through property the per-tab windows exist to preserve — and moving the
-   pointer between two separated tabs does not hide them.
-5. Clicking the open tab closes only the card and leaves the tabs peeking, and
-   clicking it again reopens it — including from a pinned note.
-6. A completed drag neither opens nor closes a note; a plain click still does.
-7. The card's four corners look equally rounded on both the left and right edge.
-8. Existing notes come back in their old places after upgrading, and the
-   placements survive a quit and relaunch.
-9. Pointer feel of the drag, and `Option`-drag reordering.
+| Phase | Observed Window Server frames |
+| --- | --- |
+| Initial peek | Three independent tab windows: `y = 45, 145, 245`, each `32 × 94` |
+| Move the first tab | That tab moved to `y = 336`; the other two remained exactly `145, 245` |
+| Open | One `285 × 300` card appeared at `y = 336`, aligned with the selected tab |
+| Toggle closed | The card window disappeared; the same three tab windows remained |
+| Toggle reopened | The one card window returned at `y = 336` |
+| Move the selected tab | Its tab and card both moved `336 → 502`; the other tabs remained `145, 245` |
+| Relaunch | The three tabs returned at `y = 145, 245, 502`, proving the drop persisted |
+
+The remaining hands-on checks are the physical pointer feel, a real click/drag
+through the SwiftUI gesture, gap click-through, overlap exposure, `Option`-drag,
+and visual pixel inspection of the corners on both sides. The behavior behind
+the first two is covered by `TabDrag`/state-machine tests and the live window
+sequence; the corner rule is additionally pinned to one uniform
+`RoundedRectangle` by `NoteCardShapeTests`.
 
 ### Runtime data safety
 
-No runtime check was performed for this change, so nothing was launched, and the
-user's `~/Library/Application Support/SideNote` store and `UserDefaults` domain
-were neither read nor written. The work was done entirely on the isolated
-worktree `sidenote-independent-tabs-claude`; all evidence above comes from the
-unit-test bundle, which uses an in-memory SwiftData container and a per-test
-`UserDefaults` suite that is torn down afterwards.
+The runtime build used bundle id `com.sidenote.SideNote.CodexRuntime`, a unique
+temporary `UserDefaults` suite, and a fresh `/tmp/sidenote-runtime-script-store-*`
+SwiftData directory. It never used the production defaults domain or
+`~/Library/Application Support/SideNote`. After the persistence relaunch, Codex
+stopped only the exact test pid, deleted the isolated defaults domain, and moved
+the temporary store and log to Trash.

@@ -34,6 +34,11 @@ public final class SideNoteController {
     // MARK: - Lifecycle
 
     public func start() {
+        // Upgrade the legacy whole-rail layout into stable per-note positions
+        // before any later note-count change can recompute the fallback stack.
+        // Existing individually dragged tabs are left untouched.
+        materializeUnstoredTabPositions()
+
         // The panel content is rendered lazily; the retained cycle here lives
         // for the whole app session by design.
         // ponytail: app-lifetime singleton, break the cycle only if SideNote
@@ -77,6 +82,10 @@ public final class SideNoteController {
     }
 
     public func newNote() {
+        // Freeze the existing rows before `noteCount` changes. Otherwise a
+        // legacy rail parked midway down the screen would shift every unset
+        // tab when the fallback stack becomes one row taller.
+        materializeUnstoredTabPositions()
         guard let note = try? store.createNote() else { return }
         reload()
         // A new note lands on its default row - one tab below the last default
@@ -120,14 +129,15 @@ public final class SideNoteController {
     }
 
     public func delete(_ note: Note) {
+        materializeUnstoredTabPositions()
         let id = note.id
         try? store.delete(note)
         reload()
         // Forget the placement too, so the dictionary never outlives its notes.
         settings.setTabPosition(nil, for: id)
         dispatch(.noteDeleted(id))
-        // Deleting a note that was not selected still shortens the tab stack
-        // and moves every tab below it, so the windows have to be re-placed.
+        // The remaining tabs keep their materialized positions; refresh only
+        // removes the deleted window and keeps the selected card aligned.
         refreshPlacement()
     }
 
@@ -143,9 +153,10 @@ public final class SideNoteController {
     }
 
     public func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        materializeUnstoredTabPositions()
         try? store.move(fromOffsets: source, toOffset: destination)
         reload()
-        // Reordering moves the selected tab, and the card is aligned to it.
+        // Logical order can change without moving any independently placed tab.
         refreshPlacement()
     }
 
@@ -161,6 +172,15 @@ public final class SideNoteController {
         let geometry = geometry
         return notes.enumerated().map { index, note in
             TabPlacement(id: note.id, position: position(of: note, at: index, in: geometry))
+        }
+    }
+
+    /// Persists the positions currently supplied by the legacy/default layout.
+    /// Once materialized, adding, deleting, or reordering notes cannot alter
+    /// any existing tab merely by changing its fallback index or stack height.
+    private func materializeUnstoredTabPositions() {
+        for placement in placements where settings.tabPosition(for: placement.id) == nil {
+            settings.setTabPosition(placement.position, for: placement.id)
         }
     }
 

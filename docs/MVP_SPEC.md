@@ -77,8 +77,10 @@ its own vertical placement** and is dragged on its own.
   vertical room, not a point offset: `0` puts the tab flush with the top of the
   usable frame, `1` flush with the bottom. Placements are stored per note id
   under one `tabPositions` key. A defaults domain written before that key existed
-  reads back an empty set of placements; nothing is migrated and no note is
-  touched.
+  initially reads back an empty set. On the first controller start, each missing
+  entry is recorded at its legacy-compatible fallback position. This changes no
+  note or SwiftData schema, preserves the old on-screen layout, and prevents a
+  later create, delete, or reorder from moving any existing tab.
 - A note with no stored placement falls back to a **deterministic legacy
   layout**: tab `n` lands on the exact pixel the old single rail put it on,
   anchored by the old `railPosition` setting, which is still read so a rail the
@@ -300,6 +302,8 @@ Automated tests must cover:
   and that only the dropped tab is affected
 - per-tab position persistence, an absent key, a broken entry, and forgetting a
   deleted note's placement
+- materializing legacy fallback positions before a create, delete, or reorder so
+  every unaffected tab keeps exactly the same position
 - the tab-click toggle: opening, closing only the card, reopening, doing both
   from `pinned` without touching the note's stored pin, and switching to a
   different tab instead of closing

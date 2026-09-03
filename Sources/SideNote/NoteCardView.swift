@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// The note card is deliberately independent of the edge-specific tab shape:
+/// `RoundedRectangle` applies one radius to all four corners.
+enum NoteCardShape {
+    static var rounded: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PanelGeometry.cornerRadius)
+    }
+}
+
 /// The whole content of the card window. One editor instance outlives the
 /// selection on purpose: a per-note view identity tore the focused text view
 /// down on every tab switch, and the outgoing text view - still the window's
@@ -90,7 +98,7 @@ struct NoteCardView: View {
     /// edges. The tabs keep their square outer edge, so only the card reads as a
     /// free-floating box rather than something growing out of the screen.
     private var cardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PanelGeometry.cornerRadius)
+        NoteCardShape.rounded
     }
 
     // MARK: - Footer

@@ -99,12 +99,13 @@ Drop a tab straight on top of another and it is nudged just far enough to leave 
 clickable strip of both showing - where there is room; on an edge already packed
 with tabs the drop stands as-is. Only the tab you dropped is ever moved.
 
-Notes you have never dragged keep the old stacked layout exactly: tab by tab,
-one below the other, hanging from wherever the whole rail used to be placed. So
-upgrading changes nothing on screen until you drag something. A new note lands on
-the next row down, clear of any tab already sitting there. Once you have more
-notes than fit down the edge, the untouched ones spread out over the full height
-instead of stacking off screen.
+On the first launch after upgrading, existing notes keep the old stacked layout
+exactly: tab by tab, one below the other, hanging from wherever the whole rail
+used to be placed. SideNote immediately records those as individual positions,
+so creating, deleting, or reordering a note cannot shift the remaining tabs. A
+new note lands on the next row down, clear of any tab already sitting there.
+Once there are more notes than fit down the edge, the initial layout spreads them
+over the full height instead of stacking them off screen.
 
 The open card follows a drag only when you are dragging **its own** tab; drag any
 other tab and the card stays put.
