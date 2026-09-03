@@ -37,6 +37,16 @@ struct NoteEditorView: View {
                     .accessibilityIdentifier("note-body-editor")
                     .accessibilityLabel("노트 본문 (Markdown)")
                     .onChange(of: note.body) { controller.touch(note) }
+                    // The focus request belongs to the text editor, not to the
+                    // enclosing stack, so it can only run where this view
+                    // exists - which is what makes arriving from 미리보기 work.
+                    // The yield hands the request to the next main-actor turn:
+                    // asked for during the update that inserts this view, the
+                    // text view is not in the window yet and focus is dropped.
+                    .task(id: note.id) {
+                        await Task.yield()
+                        bodyFocused = true
+                    }
             } else {
                 NotePreviewView(source: note.body)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -45,12 +55,9 @@ struct NoteEditorView: View {
             Divider()
             toolbar
         }
-        // Runs after the view is installed, so focus lands once the panel has
-        // been presented and made key - typing works straight after a tab click.
-        .task(id: note.id) {
-            editorMode.select(noteID: note.id)
-            bodyFocused = true
-        }
+        // Selecting another tab returns to 편집; the text editor that appears
+        // asks for focus itself.
+        .task(id: note.id) { editorMode.select(noteID: note.id) }
         .confirmationDialog(
             "이 노트를 삭제할까요?",
             isPresented: $isConfirmingDelete,
@@ -66,10 +73,7 @@ struct NoteEditorView: View {
     private var modePicker: some View {
         Picker("보기 모드", selection: Binding(
             get: { editorMode.mode },
-            set: { mode in
-                editorMode.show(mode)
-                if mode == .edit { bodyFocused = true }
-            }
+            set: { editorMode.show($0) }
         )) {
             ForEach(NoteEditorMode.allCases, id: \.self) { mode in
                 Text(mode.localizedTitle).tag(mode)

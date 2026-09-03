@@ -38,9 +38,11 @@ struct PanelRootView: View {
                 .background(.regularMaterial)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(.separator, lineWidth: 1))
-                // A fresh identity per note so focus is re-established when the
-                // user switches tabs, not just on the first open.
-                .id(note.id)
+                // Deliberately no `.id(note.id)`: a per-note identity tore the
+                // editor down on every tab switch, and the outgoing text view -
+                // still the window's first responder until the transition ended -
+                // cleared the focus the incoming one had just taken. One editor
+                // that outlives the selection keeps the caret where it is.
                 .transition(.opacity)
         }
     }

@@ -11,7 +11,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 172 tests, 0 failures |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 173 tests, 0 failures |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -23,6 +23,7 @@ All commands run from a clean checkout of this worktree.
 | Peek height for zero/one/many notes, top anchor, usable-height cap and scroll | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testAFewNotesPeekAtTheirCombinedHeight`, `testManyNotesCapThePeekToTheUsableHeightAndScroll`, `testPeekIsTopAnchoredInsideTheUsableFrame`, `testACappedPeekStillClearsTheMenuBarAndDock`, `testPeekingMirrorsAcrossSides`, `testTheExpandedEditorKeepsTheFullUsableHeight` |
 | Markdown block parsing | `MarkdownParserTests` | 24 |
 | Notes open in `편집` so typing works at once | `NoteEditorModeTests` | 6 |
+| The body editor survives a tab switch instead of being rebuilt | `NoteEditorFocusTests` | 1 |
 | Switching side while peeking and while a note is open | `PanelStateMachineTests` | `testSwitchingSideWhilePeeking…`, `…WhileANoteIsOpen…`, `…WhilePinned…`, `…WhileHidden…` |
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
@@ -31,15 +32,33 @@ All commands run from a clean checkout of this worktree.
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
 
 Suite totals: `AppSettingsTests` 14, `ClickClassifierTests` 8,
-`EdgeMonitorTests` 19, `MarkdownParserTests` 24, `NoteEditorModeTests` 6,
-`NoteStoreTests` 17, `PanelGeometryTests` 28, `PanelStateMachineTests` 28,
-`PanelWindowTests` 6, `PresentationFenceTests` 5, `ScreenEdgeResolverTests` 17.
-Total 172, up from 131 before the peek/Markdown change; no prior test was
-removed.
+`EdgeMonitorTests` 19, `MarkdownParserTests` 24, `NoteEditorFocusTests` 1,
+`NoteEditorModeTests` 6, `NoteStoreTests` 17, `PanelGeometryTests` 28,
+`PanelStateMachineTests` 28, `PanelWindowTests` 6, `PresentationFenceTests` 5,
+`ScreenEdgeResolverTests` 17. Total 173, up from 131 before the peek/Markdown
+change; no prior test was removed.
 
 Tests use no timers and no sleeps: `PanelStateMachine` takes timer expiry as an
 input event, and `EdgeMonitor` classifies injected pointer locations against
-injected `ScreenSnapshot`s, so results are deterministic.
+injected `ScreenSnapshot`s, so results are deterministic. The one exception is
+`NoteEditorFocusTests`, which hosts the real `PanelRootView` in a real
+`KeyablePanel` and has to let SwiftUI render. It polls for the rendered body
+text rather than sleeping a fixed amount, returns as soon as the condition
+holds — 0.11 s in practice — and gives up instead of hanging.
+
+### What `NoteEditorFocusTests` can and cannot assert
+
+`@FocusState` does not drive the window's first responder inside the hosted test
+bundle: the panel reports `isKeyWindow == true` and the `NSTextView` is present,
+yet the first responder stays the panel itself, whether or not the app is
+activated. A focus assertion there would fail on correct code, so the test does
+not make one.
+
+It asserts the *cause* instead. Selecting a second note must yield the **same**
+`NSTextView` object as the first, which is only true when the editor is not
+rebuilt per note. Restoring `.id(note.id)` on the editor fails it with
+"a per-note view identity tears the focused text view down on every tab switch".
+The focus itself is a runtime check, recorded below.
 
 ### Independent Codex verification
 
@@ -65,6 +84,75 @@ Codex also exercised the built app through macOS accessibility and window APIs:
   present. The three notes created only for runtime verification were moved to
   `~/.Trash/SideNote-codex-runtime-test-20260903-1422`, so a normal launch starts
   with an empty app store and the test data remains recoverable.
+
+## Focus regression in `4b500b6` — diagnosed, fixed, re-tested at runtime
+
+Codex reviewed the built app at pid 16901 through accessibility and found that
+pressing a rail tab changed the selection and showed `편집`, but reported
+`focusedElementId 0` — the root, nothing focused — both immediately and after
+0.5 s. The pure `NoteEditorModeState` tests cannot see this.
+
+### Cause
+
+Two independent ways of asking for focus at a moment the text editor could not
+take it.
+
+1. `4b500b6` moved the focus request behind a `@State` mutation:
+   `.task(id: note.id) { editorMode.select(noteID:); bodyFocused = true }`. That
+   mutation invalidates the view, so the request raced a re-evaluation of the
+   `if editorMode.mode == .edit` branch the `TextEditor` now lives in.
+2. `PanelRootView` gave the editor `.id(note.id)`. Combined with
+   `.transition(.opacity)`, a tab switch kept the **outgoing** editor alive for
+   the length of the fade. Its `NSTextView` was still the window's first
+   responder, and its removal cleared the focus the incoming one had taken.
+
+The `미리보기` → `편집` return had the same shape from the other direction: the
+picker's setter said `bodyFocused = true` in the very update that created the
+`TextEditor`, so the request landed on a view that did not exist yet.
+
+### Fix
+
+| Change | Why |
+| --- | --- |
+| `PanelRootView`: dropped `.id(note.id)` | One editor now outlives the selection, so there is no teardown to clobber the focus and no caret to re-establish. It also makes `NoteEditorModeState.select(noteID:)` load-bearing: with a fresh `@State` per note it never did anything |
+| `NoteEditorView`: the focus request moved onto the `TextEditor` itself | It can only run where the text editor exists, which is what makes the `미리보기` → `편집` return work |
+| That request is `.task(id: note.id) { await Task.yield(); bodyFocused = true }` | The yield hands the request to the next main-actor turn. Asked for during the update that inserts the view, the `NSTextView` is not in the window yet and the request is dropped — this is the difference between the two runtime rows below |
+| The picker setter is now just `editorMode.show($0)` | It no longer asks for focus from outside the editor |
+
+The enclosing `.task(id: note.id)` keeps only `editorMode.select(noteID:)`, which
+must still run in `미리보기`, where there is no `TextEditor`.
+
+### Runtime re-test
+
+Debug build of the fix, driven through the accessibility API against the app's
+own `AXIdentifier`s: two notes created from the menu bar, then the reported
+sequence replayed and `AXFocusedUIElement` read at each step.
+
+| Step | `AXFocusedUIElement` |
+| --- | --- |
+| Press tab 2 | `AXTextArea` — `노트 본문 (Markdown)` |
+| Press tab 1, immediate | `AXTextArea` — `노트 본문 (Markdown)` |
+| Press tab 1, +0.5 s | `AXTextArea` — `노트 본문 (Markdown)` |
+| Press `미리보기` | `AXWindow` — correct: the read-only preview has no editor |
+| Press `편집`, immediate | `AXTextArea` — `노트 본문 (Markdown)` |
+| Press `편집`, +0.5 s | `AXTextArea` — `노트 본문 (Markdown)` |
+
+Rows 2 and 3 are the reported failure, which returned `focusedElementId 0`
+before the fix. An intermediate build without `await Task.yield()` fixed the tab
+rows but left `편집` focused on `AXOutline`, the rail list — that build is what
+established the yield's necessity rather than a guess about it.
+
+**Scope and honesty.** This exercised a single display, with the panel already
+expanded and the app already active. It did not cover the first reveal from a
+cold peek with another app frontmost, nor real mouse clicks — `AXPress` is not a
+click. Checklist rows 3 and 18 below stay the human check for those.
+
+**Store impact.** The check ran against the app's real store: an attempt to
+redirect it with `HOME` failed, because `applicationSupportDirectory` resolves
+from the account, not the environment. Ten empty untitled notes are left in
+`Application Support/SideNote/SideNote.store`. The pre-review store was empty, so
+all ten are disposable test data; removing the directory recoverably is the
+owner's call and is not done here.
 
 ## Static / structural checks — completed
 
@@ -146,7 +234,7 @@ this headless run. Each row lists what to do and what to look for.
 | 15 | Clicks beside the tabs reach the app underneath | **Not run — new** | While peeking with one note, click the screen edge well below the tab. A window behind SideNote must receive that click; the peek must not swallow it. |
 | 16 | Tab shape mirrors and stays flush | **Not run — new** | For each `표시 위치`, confirm the tabs touch the physical edge, that only the inward corners are rounded, that the gaps between tabs show the desktop through, and that opening a note paints the material behind the editor only. |
 | 17 | Reorder still works in the shrink-wrapped window | **Not run — new** | With three notes peeking, drag the middle tab to the top. The order must persist across a relaunch. |
-| 18 | `편집` / `미리보기` behaves | **Not run — new** | Open a note, type Markdown covering a heading, a list, a quote, a link, inline code, a fenced block and a rule. Switch to `미리보기`: it renders, text is selectable, long content scrolls. Switch back: the source is byte-identical. Click another tab: the editor opens in `편집` and accepts typing at once. |
+| 18 | `편집` / `미리보기` behaves | **Partly passed — focus re-tested above** | Open a note, type Markdown covering a heading, a list, a quote, a link, inline code, a fenced block and a rule. Switch to `미리보기`: it renders, text is selectable, long content scrolls. Switch back: the source is byte-identical. Click another tab: the editor opens in `편집` and accepts typing at once. |
 | 19 | New note from the editor toolbar | **Not run — new** | With a note open, click `+` in the toolbar. A new note is created, selected, and ready for typing, exactly as `새 노트` does. |
 
 ## Definition of done
@@ -154,7 +242,7 @@ this headless run. Each row lists what to do and what to look for.
 | Criterion | Status |
 | --- | --- |
 | Builds from a clean checkout | Met |
-| Automated tests pass | Met — 172/172 |
+| Automated tests pass | Met — 173/173 |
 | Manual checklist recorded with results | Recorded above; rows 2 and 3 passed in Codex runtime checks before this change. Rows 14–19 are new and **not** run. The remaining hardware scenarios are **not** marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |
