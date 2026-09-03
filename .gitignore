@@ -1,0 +1,7 @@
+.DS_Store
+build/
+DerivedData/
+SideNote.xcodeproj/
+Sources/SideNote/Info.plist
+*.xcuserstate
+xcuserdata/
