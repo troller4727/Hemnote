@@ -2,7 +2,8 @@
 
 A private, Mac-only notes utility. Move the pointer to a configured screen edge
 and a slim vertical stack of note tabs appears; click a tab and that note slides
-in from the same edge. Note bodies are Markdown, rendered locally.
+in from the same edge as a compact pastel card aligned to its tab. Note bodies
+are Markdown, rendered locally.
 
 Everything stays on the Mac: no account, no server, no analytics, no AI or API
 dependency at runtime. SideNote requests no Accessibility, Input Monitoring, or
@@ -62,25 +63,34 @@ launch). SideNote never reads or writes the shared
 | Action | How |
 | --- | --- |
 | Peek the tabs | Move the pointer to the configured screen edge and hold for the reveal delay |
-| Open a note | Click its colored tab; the editor takes keystrokes immediately |
-| Keep it open | Click the pin button in the editor toolbar |
+| Open a note | Click its colored tab; the card opens beside it and takes keystrokes immediately |
+| Keep it open | Click the `고정` pill in the card footer |
 | Close it | `Escape`, click outside, or move the pointer away (unpinned only) |
-| New note | Menu bar → `새 노트` (⌘N), or `+` in the editor toolbar |
-| Render Markdown | Editor → `미리보기`; `편집` returns to the source |
+| New note | Menu bar → `새 노트` (⌘N), or card footer → `⋯` → `새 노트` |
+| Insert Markdown | Card footer: `#` heading, **B** bold, *I* italic, `</>` inline code, bullet list, checklist, link |
+| Render Markdown | Card footer → eye icon; the pencil returns to the source |
 | Reorder tabs | Drag a tab up or down |
-| Tab color | Editor toolbar → color dot |
-| Delete | Editor toolbar → trash, then confirm |
+| Tab color | Card footer → `⋯` → `탭 색상` |
+| Delete | Card footer → `⋯` → `삭제`, then confirm |
 
 Peeking shows only the colored tabs: the window is exactly as tall as the tab
 stack and hangs from the top of the usable screen area, so clicks beside the tabs
 reach whatever is underneath. With no notes, edge hover shows nothing at all -
 create the first note from the menu bar.
 
+Opening a note adds a **second**, separate window: a compact 285 × 300 pt pastel
+card whose top edge meets the selected tab, clamped so it never leaves the
+visible screen. It is not a full-height editor, and because the rail and the card
+are two shrink-wrapped windows rather than one, clicks above and below the card
+still reach the app underneath. The selected tab and its card share one pastel.
+
 Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
 
 Settings (`설정`): `표시 위치` (왼쪽/오른쪽), trigger-zone width (2–16 pt),
-reveal delay, hide delay, panel width (280–600 pt), and `로그인 시 실행`.
-Changing the display side applies immediately, without relaunching.
+reveal delay, hide delay, card width (280–600 pt), card height (200–700 pt), and
+`로그인 시 실행`. Changing the display side applies immediately, without
+relaunching. A settings file written by an older build keeps every value it had
+and simply picks up the defaults for the new ones.
 
 ### Markdown
 
@@ -88,6 +98,14 @@ A note's body is Markdown source, stored verbatim; there is nothing to migrate
 and nothing is downloaded. `편집` is a plain autosaving text editor over that
 source and `미리보기` renders it read-only, selectable and scrollable. A note
 always opens in `편집`, so typing works the moment a tab is clicked.
+
+The footer's formatting controls insert Markdown *source*, never rich text.
+Wrapping controls (bold, italic, inline code) wrap the selection and keep it
+selected, put the caret between the markers when there is no selection, and
+unwrap an already wrapped selection. Line controls (heading, bullet, checklist)
+apply to every line the selection touches and toggle off when all of them already
+carry the marker. `link` writes `[text](url)` with the caret in the empty slot.
+Each transformation is a pure function of source plus selection.
 
 Preview covers headings, paragraphs, bold, italic, links, unordered and ordered
 lists, block quotes, inline code, fenced code blocks, and horizontal rules. Block
@@ -98,21 +116,26 @@ structure comes from a pure local parser; inline spans come from Foundation's
 
 | Path | Role |
 | --- | --- |
-| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math: physical edge for X, usable frame for height, tab stack for the peeking height |
+| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math for both windows: physical edge for X, usable frame for height, tab stack for the peeking height, selected tab for the card's alignment |
 | `Sources/SideNote/ScreenEdgeResolver.swift` | Per-segment external vs. internal multi-display edge classification |
 | `Sources/SideNote/PanelState.swift` | `hidden`/`peeking`/`open`/`pinned` reducer and its effects |
 | `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
-| `Sources/SideNote/PanelCoordinator.swift` | `NSPanel` lifecycle and slide animation only |
+| `Sources/SideNote/PanelCoordinator.swift` | Lifecycle and slide animation for the rail and card `NSPanel`s only |
 | `Sources/SideNote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
 | `Sources/SideNote/Markdown.swift` | Pure Markdown block parser for the preview |
+| `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules |
+| `Sources/SideNote/MarkdownTextView.swift` | `NSTextView` body editor and the bridge that applies an insertion at the live caret |
 | `Sources/SideNote/NotePreviewView.swift` | Markdown preview and the edit/preview mode state |
 | `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation |
 | `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
-| `Sources/SideNote/*View.swift` | SwiftUI tabs, editor, settings, and menu |
+| `Sources/SideNote/RailView.swift` | The rail window's content: the tab stack |
+| `Sources/SideNote/NoteCardView.swift` | The card window's content: title, body, and the compact footer |
+| `Sources/SideNote/SettingsView.swift` | Settings form |
 | `Tests/SideNoteTests/` | Unit tests (no timers, no sleeps) |
 
 ## Scope
 
-Rich text, checklists, images, iCloud sync, collaboration, accounts, and
-analytics are explicitly out of scope for the MVP. Markdown is limited to the
-local preview described above.
+Rich text, images, iCloud sync, collaboration, accounts, and analytics are
+explicitly out of scope for the MVP. Checklists exist only as Markdown source
+(`- [ ]`), not as interactive controls. Markdown is limited to the local editing
+and preview described above.

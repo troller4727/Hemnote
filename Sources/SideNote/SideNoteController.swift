@@ -34,12 +34,15 @@ public final class SideNoteController {
         // for the whole app session by design.
         // ponytail: app-lifetime singleton, break the cycle only if SideNote
         // ever needs to tear the controller down at runtime.
-        let coordinator = PanelCoordinator(content: PanelRootView(controller: self))
+        let coordinator = PanelCoordinator(
+            rail: RailView(controller: self),
+            card: NoteCardHostView(controller: self)
+        )
         self.coordinator = coordinator
 
         monitor.onEvent = { [weak self] event in self?.dispatch(event) }
-        monitor.panelFrameProvider = { [weak self] in self?.coordinator?.visibleFrame }
-        monitor.panelWindowNumberProvider = { [weak self] in self?.coordinator?.panelWindowNumber }
+        monitor.panelFramesProvider = { [weak self] in self?.coordinator?.visibleFrames ?? [] }
+        monitor.panelWindowNumbersProvider = { [weak self] in self?.coordinator?.panelWindowNumbers ?? [] }
         monitor.shouldHandleEscape = { [weak self] in
             guard let self else { return false }
             return self.state.isVisible && !self.state.isPinned
@@ -95,6 +98,9 @@ public final class SideNoteController {
         try? store.delete(note)
         reload()
         dispatch(.noteDeleted(id))
+        // Deleting a note that was not selected still shortens the tab stack
+        // and moves every tab below it, so the windows have to be re-placed.
+        refreshPlacement()
     }
 
     /// Autosave hook for the editor: SwiftData already tracks the edit, this
@@ -111,11 +117,26 @@ public final class SideNoteController {
     public func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         try? store.move(fromOffsets: source, toOffset: destination)
         reload()
+        // Reordering moves the selected tab, and the card is aligned to it.
+        refreshPlacement()
     }
 
     public var selectedNote: Note? {
         guard let id = state.selectedNoteID else { return nil }
         return notes.first { $0.id == id }
+    }
+
+    /// Row the selected note occupies in the tab stack, or `nil` when the card
+    /// is not showing. The card is aligned to this tab.
+    public var selectedIndex: Int? {
+        guard let id = state.selectedNoteID else { return nil }
+        return notes.firstIndex { $0.id == id }
+    }
+
+    /// Re-place whatever is on screen after the note list changed underneath it.
+    private func refreshPlacement() {
+        guard state.isVisible else { return }
+        apply([.present(expanded: state.isExpanded)])
     }
 
     // MARK: - State machine plumbing
@@ -147,10 +168,13 @@ public final class SideNoteController {
                 let geometry = geometry
                 // With no notes there is no tab stack to show, and an empty
                 // window would still swallow clicks at the screen edge.
-                if !expanded && !geometry.hasPeekContent {
-                    coordinator?.dismiss(geometry: geometry)
+                if geometry.hasPeekContent {
+                    coordinator?.present(
+                        geometry: geometry,
+                        selectedIndex: expanded ? selectedIndex : nil
+                    )
                 } else {
-                    coordinator?.present(geometry: geometry, expanded: expanded)
+                    coordinator?.dismiss(geometry: geometry)
                 }
             case .dismiss:
                 coordinator?.dismiss(geometry: geometry)
@@ -176,15 +200,16 @@ public final class SideNoteController {
         dispatch(.sideChanged)
     }
 
-    /// The panel is placed on the display the trigger fired on.
-    private var geometry: PanelGeometry {
+    /// The windows are placed on the display the trigger fired on.
+    var geometry: PanelGeometry {
         let screen = monitor.triggeredScreen
             ?? NSScreen.main.map { ScreenSnapshot(frame: $0.frame, visibleFrame: $0.visibleFrame) }
             ?? ScreenSnapshot(frame: .zero)
         return PanelGeometry(
             side: settings.side,
             screen: screen,
-            panelWidth: CGFloat(settings.panelWidth),
+            cardWidth: CGFloat(settings.panelWidth),
+            cardHeight: CGFloat(settings.cardHeight),
             noteCount: notes.count
         )
     }

@@ -13,8 +13,8 @@ final class ClickClassifierTests: XCTestCase {
         ClickClassifier.classify(
             origin: origin,
             at: point ?? overlapPoint,
-            panelWindowNumber: panelWindow,
-            panelFrame: panelFrame
+            panelWindowNumbers: [panelWindow],
+            panelFrames: [panelFrame]
         )
     }
 
@@ -47,11 +47,53 @@ final class ClickClassifierTests: XCTestCase {
             ClickClassifier.classify(
                 origin: .localWindow(panelWindow),
                 at: overlapPoint,
-                panelWindowNumber: nil,
-                panelFrame: panelFrame
+                panelWindowNumbers: [],
+                panelFrames: [panelFrame]
             ),
             .outside,
             "a frame alone must not vouch for a window"
+        )
+    }
+
+    /// The rail and the card are separate windows; a click in either is inside.
+    func testEitherEdgeWindowCountsAsInside() {
+        let cardWindow = 4290
+        let cardFrame = CGRect(x: 1043, y: -400, width: 285, height: 300)
+        for number in [panelWindow, cardWindow] {
+            XCTAssertEqual(
+                ClickClassifier.classify(
+                    origin: .localWindow(number),
+                    at: overlapPoint,
+                    panelWindowNumbers: [panelWindow, cardWindow],
+                    panelFrames: [panelFrame, cardFrame]
+                ),
+                .insidePanel
+            )
+        }
+        XCTAssertEqual(
+            ClickClassifier.classify(
+                origin: .localWindow(settingsWindow),
+                at: overlapPoint,
+                panelWindowNumbers: [panelWindow, cardWindow],
+                panelFrames: [panelFrame, cardFrame]
+            ),
+            .outside
+        )
+    }
+
+    /// Another app's click falls back to geometry, and the card's own frame has
+    /// to be part of that fallback.
+    func testAnotherAppsClickOverTheCardIsInside() {
+        let cardFrame = CGRect(x: 1043, y: -400, width: 285, height: 300)
+        XCTAssertFalse(panelFrame.contains(CGPoint(x: 1100, y: -300)), "precondition: only the card covers this")
+        XCTAssertEqual(
+            ClickClassifier.classify(
+                origin: .otherApplication,
+                at: CGPoint(x: 1100, y: -300),
+                panelWindowNumbers: [4271, 4290],
+                panelFrames: [panelFrame, cardFrame]
+            ),
+            .insidePanel
         )
     }
 
@@ -60,8 +102,8 @@ final class ClickClassifierTests: XCTestCase {
             ClickClassifier.classify(
                 origin: .localWindow(0),
                 at: overlapPoint,
-                panelWindowNumber: 0,
-                panelFrame: panelFrame
+                panelWindowNumbers: [0],
+                panelFrames: [panelFrame]
             ),
             .outside
         )
@@ -77,8 +119,8 @@ final class ClickClassifierTests: XCTestCase {
             ClickClassifier.classify(
                 origin: .otherApplication,
                 at: overlapPoint,
-                panelWindowNumber: nil,
-                panelFrame: nil
+                panelWindowNumbers: [],
+                panelFrames: []
             ),
             .outside
         )

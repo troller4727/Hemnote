@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The vertical stack of colored note tabs. There is no rail background: the
-/// tabs are the only thing the peeking window paints, and the window is sized
-/// to them, so the screen edge shows nothing else. New notes come from the
-/// editor toolbar and the menu bar.
+/// The whole content of the rail window: a vertical stack of colored note tabs.
+/// There is no rail background - the tabs are the only thing this window paints,
+/// and the window is sized to them, so the screen edge shows nothing else. New
+/// notes come from the card footer and the menu bar.
 struct RailView: View {
     @Bindable var controller: SideNoteController
 
@@ -39,24 +39,10 @@ struct RailView: View {
             controller.select(note)
         } label: {
             ZStack {
-                tabShape
-                    .fill(note.color.swiftUIColor.opacity(isSelected ? 0.95 : 0.6))
-                Text(note.displayTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .foregroundStyle(.white)
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 84)
-                    .fixedSize()
-                if note.isPinned {
-                    VStack {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 8))
-                            .foregroundStyle(.white)
-                            .padding(.top, 5)
-                        Spacer()
-                    }
-                }
+                // The selected tab wears the card's exact pastel so the two read
+                // as one shape; the others sit one shade back.
+                tabShape.fill(isSelected ? note.color.pastel : note.color.mutedPastel)
+                verticalTitle(for: note)
             }
             .frame(height: PanelGeometry.tabHeight)
             .frame(maxWidth: .infinity)
@@ -69,12 +55,43 @@ struct RailView: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 
+    /// The title runs down the tab as upright stacked characters rather than a
+    /// rotated line: a rotated `Text` still lays out at its full horizontal
+    /// width, which a 32 pt tab clips away entirely.
+    private func verticalTitle(for note: Note) -> some View {
+        VStack(spacing: 0) {
+            if note.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 8))
+                    .frame(height: 11)
+                    .padding(.bottom, 1)
+            }
+            ForEach(Array(note.tabTitle.enumerated()), id: \.offset) { _, character in
+                Text(String(character))
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(height: 12)
+            }
+        }
+        .foregroundStyle(note.color.ink)
+        .frame(maxHeight: PanelGeometry.tabHeight - 8)
+    }
+
     /// Tabs stay flush to the physical screen edge; only the free inward end is
     /// rounded. A right-side rail rounds its left corners, a left-side rail its
     /// right corners.
     private var tabShape: UnevenRoundedRectangle {
-        let radius = PanelGeometry.cornerRadius
-        let isLeft = controller.settings.side == .left
+        EdgeShape.inwardRounded(side: controller.settings.side)
+    }
+}
+
+/// The one corner rule both the tabs and the card follow: square where the
+/// window meets the physical screen edge, rounded on the free inward side.
+enum EdgeShape {
+    static func inwardRounded(
+        side: PanelSide,
+        radius: CGFloat = PanelGeometry.cornerRadius
+    ) -> UnevenRoundedRectangle {
+        let isLeft = side == .left
         return UnevenRoundedRectangle(
             topLeadingRadius: isLeft ? 0 : radius,
             bottomLeadingRadius: isLeft ? 0 : radius,

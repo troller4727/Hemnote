@@ -24,7 +24,8 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.triggerWidth, 6)
         XCTAssertEqual(settings.revealDelayMilliseconds, 120)
         XCTAssertEqual(settings.hideDelayMilliseconds, 400)
-        XCTAssertEqual(settings.panelWidth, 380)
+        XCTAssertEqual(settings.panelWidth, 285)
+        XCTAssertEqual(settings.cardHeight, 300)
         XCTAssertFalse(settings.launchAtLogin)
     }
 
@@ -39,6 +40,7 @@ final class AppSettingsTests: XCTestCase {
         settings.side = .left
         settings.triggerWidth = 12
         settings.panelWidth = 500
+        settings.cardHeight = 420
         settings.revealDelayMilliseconds = 200
         settings.hideDelayMilliseconds = 900
         settings.launchAtLogin = true
@@ -47,6 +49,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(reloaded.side, .left)
         XCTAssertEqual(reloaded.triggerWidth, 12)
         XCTAssertEqual(reloaded.panelWidth, 500)
+        XCTAssertEqual(reloaded.cardHeight, 420)
         XCTAssertEqual(reloaded.revealDelayMilliseconds, 200)
         XCTAssertEqual(reloaded.hideDelayMilliseconds, 900)
         XCTAssertTrue(reloaded.launchAtLogin)
@@ -61,8 +64,27 @@ final class AppSettingsTests: XCTestCase {
         defaults.set("wide", forKey: AppSettings.Key.panelWidth)
         defaults.set("thin", forKey: AppSettings.Key.triggerWidth)
         let settings = AppSettings(defaults: defaults)
-        XCTAssertEqual(settings.panelWidth, 380)
+        XCTAssertEqual(settings.panelWidth, 285)
         XCTAssertEqual(settings.triggerWidth, 6)
+    }
+
+    /// A defaults domain written by a build without a card height must simply
+    /// read the new default back; nothing is migrated.
+    func testAnOlderDefaultsDomainGetsTheCompactCardDefaults() {
+        defaults.set(6.0, forKey: AppSettings.Key.triggerWidth)
+        XCTAssertNil(defaults.object(forKey: AppSettings.Key.cardHeight))
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.cardHeight, AppSettings.defaultCardHeight)
+        XCTAssertEqual(settings.panelWidth, AppSettings.defaultPanelWidth)
+    }
+
+    func testStoredCardHeightIsClampedIntoRange() {
+        defaults.set(9_000.0, forKey: AppSettings.Key.cardHeight)
+        XCTAssertEqual(AppSettings(defaults: defaults).cardHeight, AppSettings.cardHeightRange.upperBound)
+
+        let settings = AppSettings(defaults: defaults)
+        settings.cardHeight = 1
+        XCTAssertEqual(settings.cardHeight, AppSettings.cardHeightRange.lowerBound)
     }
 
     func testStoredValuesOutOfRangeAreClampedOnRead() {

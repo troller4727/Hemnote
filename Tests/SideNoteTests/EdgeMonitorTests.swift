@@ -26,8 +26,8 @@ final class EdgeMonitorTests: XCTestCase {
         monitor.configurationProvider = { [unowned self] in
             EdgeMonitor.Configuration(side: self.side, triggerWidth: 6)
         }
-        monitor.panelFrameProvider = { [unowned self] in self.panelFrame }
-        monitor.panelWindowNumberProvider = { [unowned self] in self.panelWindowNumber }
+        monitor.panelFramesProvider = { [unowned self] in self.panelFrame.map { [$0] } ?? [] }
+        monitor.panelWindowNumbersProvider = { [unowned self] in self.panelWindowNumber.map { [$0] } ?? [] }
         monitor.onEvent = { [unowned self] in self.events.append($0) }
     }
 

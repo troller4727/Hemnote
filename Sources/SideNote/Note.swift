@@ -61,9 +61,20 @@ public final class Note {
         set { colorToken = newValue.rawValue }
     }
 
-    /// Short label shown on the peek rail.
+    /// Full label for menus, tooltips, and accessibility.
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "새 노트" : trimmed
+    }
+
+    /// Longest upright tab label that fits a 94 pt tab.
+    public static let tabTitleLimit = 6
+
+    /// Short label for the vertical tab. Purely derived: the stored `title` is
+    /// never shortened, so editing a note back to a long title restores it.
+    public var tabTitle: String {
+        let full = displayTitle
+        guard full.count > Self.tabTitleLimit else { return full }
+        return String(full.prefix(Self.tabTitleLimit - 1)) + "…"
     }
 }

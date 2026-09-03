@@ -23,69 +23,120 @@ struct PresentationFence: Equatable {
     func isCurrent(_ token: Int) -> Bool { token == current }
 }
 
-/// Owns the `NSPanel` and its slide animation. No interaction rules live here.
+/// Owns the two `NSPanel`s - the tab rail and the note card - and their slide
+/// animations. No interaction rules live here.
+///
+/// Two windows, not one: the card is a compact box aligned to its tab, so a
+/// single window spanning both would have to cover the union of the tab stack
+/// and the card and leave a tall transparent region beside the card. That
+/// region would still swallow clicks meant for the app underneath.
 @MainActor
 public final class PanelCoordinator {
     /// Spec target: 180...240 ms, ease-out.
     public static let animationDuration: TimeInterval = 0.21
 
-    private let hostingController: NSHostingController<AnyView>
-    private var panel: KeyablePanel?
-    private var expanded = false
+    private let railHosting: NSHostingController<AnyView>
+    private let cardHosting: NSHostingController<AnyView>
+    private var railPanel: KeyablePanel?
+    private var cardPanel: KeyablePanel?
+    /// Row the card was last placed at, so a dismiss slides it out from where
+    /// it actually is.
+    private var lastSelectedIndex = 0
     private var fence = PresentationFence()
 
-    public init(content: some View) {
-        hostingController = NSHostingController(rootView: AnyView(content))
+    public init(rail: some View, card: some View) {
+        railHosting = NSHostingController(rootView: AnyView(rail))
+        cardHosting = NSHostingController(rootView: AnyView(card))
     }
 
-    /// Frame of the panel while on screen, or `nil` when hidden.
-    public var visibleFrame: CGRect? {
-        guard let panel, panel.isVisible else { return nil }
-        return panel.frame
-    }
-
-    public var isVisible: Bool { visibleFrame != nil }
-
-    /// Identity of the panel window while it is on screen. Clicks are matched
-    /// against this rather than against the frame, because another SideNote
-    /// window can overlap the panel.
-    public var panelWindowNumber: Int? {
-        guard let panel, panel.isVisible else { return nil }
-        return panel.windowNumber
-    }
-
-    public func present(geometry: PanelGeometry, expanded shouldExpand: Bool) {
-        let panel = makePanelIfNeeded()
-        let target = geometry.visibleFrame(expanded: shouldExpand)
-        if !panel.isVisible {
-            panel.setFrame(geometry.hiddenFrame(expanded: shouldExpand), display: false)
-            panel.orderFrontRegardless()
+    /// Frames of every SideNote edge window currently on screen.
+    public var visibleFrames: [CGRect] {
+        [railPanel, cardPanel].compactMap { panel in
+            guard let panel, panel.isVisible else { return nil }
+            return panel.frame
         }
-        expanded = shouldExpand
-        // Bumping the fence invalidates any dismiss animation still in flight,
-        // so a rapid re-reveal is not ordered out by the stale completion.
-        setFrame(target, on: panel, token: fence.next())
+    }
+
+    public var isVisible: Bool { !visibleFrames.isEmpty }
+
+    /// Identities of the on-screen edge windows. Clicks are matched against
+    /// these rather than against frames, because another SideNote window can
+    /// overlap them.
+    public var panelWindowNumbers: [Int] {
+        [railPanel, cardPanel].compactMap { panel in
+            guard let panel, panel.isVisible else { return nil }
+            return panel.windowNumber
+        }
+    }
+
+    /// - Parameter selectedIndex: row of the open note, or `nil` while peeking.
+    public func present(geometry: PanelGeometry, selectedIndex: Int?) {
+        // One token for the whole call: a later present or dismiss invalidates
+        // every order-out still in flight from this one.
+        let token = fence.next()
+        let rail = makeRailPanel()
+        slide(rail, from: geometry.railHiddenFrame, to: geometry.railVisibleFrame, token: token)
+
+        if let selectedIndex {
+            lastSelectedIndex = selectedIndex
+            let card = makeCardPanel()
+            slide(
+                card,
+                from: geometry.cardHiddenFrame(selectedIndex: selectedIndex),
+                to: geometry.cardVisibleFrame(selectedIndex: selectedIndex),
+                token: token
+            )
+        } else if let card = cardPanel, card.isVisible {
+            setFrame(
+                geometry.cardHiddenFrame(selectedIndex: lastSelectedIndex),
+                on: card,
+                token: token,
+                orderOutWhenDone: true
+            )
+        }
     }
 
     public func dismiss(geometry: PanelGeometry) {
-        guard let panel, panel.isVisible else { return }
-        let target = geometry.hiddenFrame(expanded: expanded)
-        setFrame(target, on: panel, token: fence.next(), orderOutWhenDone: true)
+        guard isVisible else { return }
+        let token = fence.next()
+        if let rail = railPanel, rail.isVisible {
+            setFrame(geometry.railHiddenFrame, on: rail, token: token, orderOutWhenDone: true)
+        }
+        if let card = cardPanel, card.isVisible {
+            setFrame(
+                geometry.cardHiddenFrame(selectedIndex: lastSelectedIndex),
+                on: card,
+                token: token,
+                orderOutWhenDone: true
+            )
+        }
     }
 
-    /// Bring the app forward and give the panel key status so the editor can
+    /// Bring the app forward and give the card key status so the editor can
     /// take keystrokes immediately after a tab click.
     public func activateForEditing() {
         NSApp.activate()
-        panel?.makeKeyAndOrderFront(nil)
+        cardPanel?.makeKeyAndOrderFront(nil)
     }
 
     /// Exposed for tests: `true` while a dismiss completion may still fire.
     var currentPresentationToken: Int { fence.current }
 
     public func teardown() {
-        panel?.orderOut(nil)
-        panel = nil
+        railPanel?.orderOut(nil)
+        cardPanel?.orderOut(nil)
+        railPanel = nil
+        cardPanel = nil
+    }
+
+    // MARK: - Animation
+
+    private func slide(_ panel: KeyablePanel, from hidden: CGRect, to target: CGRect, token: Int) {
+        if !panel.isVisible {
+            panel.setFrame(hidden, display: false)
+            panel.orderFrontRegardless()
+        }
+        setFrame(target, on: panel, token: token)
     }
 
     private func setFrame(
@@ -108,13 +159,28 @@ public final class PanelCoordinator {
             guard orderOutWhenDone else { return }
             MainActor.assumeIsolated {
                 guard let self, self.fence.isCurrent(token) else { return }
-                self.panel?.orderOut(nil)
+                panel.orderOut(nil)
             }
         }
     }
 
-    private func makePanelIfNeeded() -> KeyablePanel {
-        if let panel { return panel }
+    // MARK: - Windows
+
+    private func makeRailPanel() -> KeyablePanel {
+        if let railPanel { return railPanel }
+        let panel = makePanel(hosting: railHosting)
+        railPanel = panel
+        return panel
+    }
+
+    private func makeCardPanel() -> KeyablePanel {
+        if let cardPanel { return cardPanel }
+        let panel = makePanel(hosting: cardHosting)
+        cardPanel = panel
+        return panel
+    }
+
+    private func makePanel(hosting controller: NSHostingController<AnyView>) -> KeyablePanel {
         let panel = KeyablePanel(
             contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -129,8 +195,8 @@ public final class PanelCoordinator {
         panel.hasShadow = true
         panel.isMovableByWindowBackground = false
         panel.animationBehavior = .none
-        // The rail may appear without stealing focus; a text field inside can
-        // still ask for key status when the user clicks a tab.
+        // The rail may appear without stealing focus; a text field inside the
+        // card can still ask for key status when the user clicks a tab.
         panel.becomesKeyOnlyIfNeeded = true
         panel.worksWhenModal = false
         panel.collectionBehavior = [
@@ -139,9 +205,8 @@ public final class PanelCoordinator {
             .stationary,
             .ignoresCycle
         ]
-        panel.contentViewController = hostingController
-        hostingController.view.wantsLayer = true
-        self.panel = panel
+        panel.contentViewController = controller
+        controller.view.wantsLayer = true
         return panel
     }
 }

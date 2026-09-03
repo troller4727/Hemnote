@@ -7,10 +7,10 @@ import XCTest
 /// the window's first responder until the transition finished - cleared the
 /// focus the incoming one had just taken, so a tab click left nothing focused.
 ///
-/// `@FocusState` itself does not drive the first responder inside a hosted unit
-/// test, so the assertion here is on the cause rather than the symptom: one text
-/// view must survive the selection change. Rebuilding it is what destroyed the
-/// focus. The focus itself is checked at runtime, per `docs/VERIFICATION.md`.
+/// First-responder handoff does not settle inside a hosted unit test, so the
+/// assertion here is on the cause rather than the symptom: one text view must
+/// survive the selection change. Rebuilding it is what destroyed the focus. The
+/// focus itself is checked at runtime, per `docs/VERIFICATION.md`.
 @MainActor
 final class NoteEditorFocusTests: XCTestCase {
     func testSwitchingNotesReusesTheSameBodyTextView() throws {
@@ -30,7 +30,7 @@ final class NoteEditorFocusTests: XCTestCase {
             defer: false
         )
         defer { panel.orderOut(nil) }
-        panel.contentView = NSHostingView(rootView: PanelRootView(controller: controller))
+        panel.contentView = NSHostingView(rootView: NoteCardHostView(controller: controller))
         panel.orderFrontRegardless()
 
         controller.select(first)

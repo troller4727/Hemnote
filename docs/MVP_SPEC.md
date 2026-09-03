@@ -20,11 +20,12 @@ The interaction is a small state machine:
 
 1. `hidden`: no note content is visible.
 2. `peeking`: entering the configured edge reveals the vertical tab stack.
-3. `open(noteID)`: clicking a tab slides that note panel inward.
+3. `open(noteID)`: clicking a tab slides that note's compact card inward,
+   aligned to the tab that was clicked.
 4. `pinned(noteID)`: the selected note remains visible when the pointer leaves.
 
-Only one note panel may be open at a time. Selecting another tab replaces the
-current note in the same panel.
+Only one note card may be open at a time. Selecting another tab replaces the
+current note in the same card and re-aligns it to the new tab.
 
 ### Edge behavior
 
@@ -34,8 +35,8 @@ current note in the same panel.
 - Changing the side takes effect immediately without restarting the app.
 - The pointer trigger, tab stack, panel placement, rounded corners, shadow, and
   slide animation all mirror together.
-- Left: the tabs and panel enter from `screen.frame.minX` and slide rightward.
-- Right: the tabs and panel enter from `screen.frame.maxX` and slide leftward.
+- Left: the tabs and card enter from `screen.frame.minX` and slide rightward.
+- Right: the tabs and card enter from `screen.frame.maxX` and slide leftward.
 - The trigger zone is 6 points wide by default and configurable from 2...16.
 - A 120 ms reveal delay prevents accidental activation while crossing displays.
 - A 400 ms delayed hide begins after the pointer leaves both tabs and panel.
@@ -49,20 +50,29 @@ current note in the same panel.
 - Edge comparisons use `NSEvent.mouseLocation` and each `NSScreen.frame`.
 - Treat each display's chosen outer edge as eligible; internal shared edges must
   not reveal a panel when another display continues immediately beyond them.
-- Position the panel within the selected display's usable vertical frame.
-- The tabs and panel should follow the current Space and remain eligible beside
+- Position both windows within the selected display's usable vertical frame.
+- The tabs and card should follow the current Space and remain eligible beside
   full-screen apps where AppKit permits it.
 
 ## Windows and event monitoring
 
-- Use AppKit `NSPanel` managed by a dedicated `PanelCoordinator`.
+- Use AppKit `NSPanel`s managed by a dedicated `PanelCoordinator`.
 - Host SwiftUI content through `NSHostingView` or `NSHostingController`.
+- There are **two** edge windows, never one wide slab:
+  - the *rail*, shrink-wrapped to the tab stack;
+  - the *card*, shown only while a note is open.
+  A single window covering both would have to span the union of the tab stack
+  and the short card, leaving a tall transparent region beside the card. That
+  region still intercepts every click that lands in it, which is exactly what
+  the peek rail exists to avoid.
 - The peek window must not activate the app merely because it appears.
-- While peeking, the window is shrink-wrapped to the tab stack's exact height and
+- While peeking, the rail is shrink-wrapped to the tab stack's exact height and
   top-anchored inside the usable frame, capped to the usable height. A
   full-height window that is merely transparent is not acceptable: it would still
   intercept clicks along the whole screen edge.
 - With no notes, edge hover shows no window at all.
+- Clicks are classified against *every* on-screen edge window, by window
+  identity for local events and by frame for events from other applications.
 - Clicking a note tab may activate the app and make the editor key.
 - Use matching global and local `NSEvent` monitors for mouse movement so edge
   detection works whether this app or another app is active.
@@ -103,7 +113,10 @@ The body is Markdown source, stored verbatim. There is no rendered copy and no
 data migration: every existing plain-text note is already valid Markdown.
 
 - The editor offers an accessible `편집` / `미리보기` control.
-- `편집` is the existing autosaving `TextEditor` over the raw source.
+- `편집` is an autosaving plain-text `NSTextView` over the raw source. It is not
+  a SwiftUI `TextEditor`: the footer needs the caret and selection to place
+  Markdown markers around them, and macOS 14 exposes neither from SwiftUI.
+  Smart quotes, dashes, and text replacement are off - they corrupt Markdown.
 - Opening or switching notes always returns to `편집`, so a tab click still
   accepts typing immediately.
 - `미리보기` renders the source locally and is selectable and scrollable. It
@@ -115,33 +128,62 @@ data migration: every existing plain-text note is already valid Markdown.
   (`MarkdownParser`); inline spans come from Foundation's
   `AttributedString(markdown:)`. No package dependency and no network.
 
-Rich text, checklists, images, iCloud sync, and collaboration are explicitly
-deferred. The data model should not prevent adding them later.
+#### Markdown insertion controls
+
+The card footer offers compact controls that insert Markdown **source**: heading,
+bold, italic, inline code, bullet list, checklist, and link. They are not rich
+text - each one writes characters the preview already understands.
+
+- Wrapping controls (bold, italic, inline code) wrap the selection and keep it
+  selected; with no selection the caret lands between the markers; re-applying
+  to an already wrapped selection unwraps it.
+- Line controls (heading, bullet list, checklist) apply to every line the
+  selection touches, and toggle off when all of those lines already carry the
+  marker. With no selection the caret keeps its place in the line.
+- `link` writes `[text](url)`: the caret lands in the URL slot when there was a
+  selection, and in the label slot when there was not.
+- Every transformation is a pure function of `(source, selection)` so the caret
+  rules are unit-testable without a text view.
+
+Rich text, images, iCloud sync, and collaboration are explicitly deferred. The
+data model should not prevent adding them later.
 
 ## App shell and settings
 
 - Run as a menu-bar utility without a normal Dock icon by default.
 - Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
-- Settings: display side, trigger width, reveal delay, hide delay, panel width,
-  and `로그인 시 실행`.
+- Settings: display side, trigger width, reveal delay, hide delay, card width,
+  card height, and `로그인 시 실행`.
 - Default side: right.
-- Default panel width: 380 points; user range: 280...600.
+- Default card width: 285 points; user range: 280...600.
+- Default card height: 300 points; user range: 200...700. A defaults domain
+  written before this key existed simply reads the default back - nothing is
+  migrated.
 - Register launch-at-login with `SMAppService.mainApp` only after the user enables
   the setting.
 
 ## Visual direction
 
-- Native macOS material background, rounded inward corners, and a restrained
-  shadow rather than a web-style window.
+- A compact edge note, not a full-height sidebar: a solid pastel card with
+  rounded inward corners and a restrained shadow.
+- Geometry: 32 pt tab column, 94 pt tab height, 6 pt transparent gap between
+  tabs, 12 pt inward corner radius, and a card sized by settings (285 x 300 pt
+  by default).
 - The hidden edge shows nothing. Peeking shows only the colored tabs and their
   short titles - no rail background, no material slab, and no `+` button.
-  Opening shows the selected note and keeps the tabs attached.
-- Tabs stay flush against the configured physical screen edge. Only the free
-  inward end is rounded: right-side tabs round their left corners and leave the
-  right square; left-side tabs mirror this. Gaps between tabs are transparent.
-- The material background, border, and rounded inward corners belong to the
-  expanded editor only and must not paint behind the tabs.
-- New notes come from the expanded editor's toolbar and the menu-bar command.
+- Opening shows one compact card whose top edge meets the selected tab's top
+  edge, clamped so it never leaves the usable frame. It never becomes a
+  full-screen-height editor. The tabs stay attached beside it.
+- The selected tab and its open card share one pastel; unselected tabs sit one
+  shade back.
+- Tab titles run down the tab as upright stacked characters, elided to fit. The
+  elision is derived - the stored title is never shortened.
+- Tabs and the card stay flush against the configured physical screen edge. Only
+  the free inward end is rounded: on the right the card and tabs round their
+  left corners and leave the right square; on the left this mirrors.
+- The card's background and rounded inward corners belong to the card only and
+  must not paint behind the tabs.
+- New notes come from the card footer's overflow menu and the menu-bar command.
 - Animation target: 180...240 ms with an ease-out curve.
 - Respect Reduce Motion by using an immediate or cross-fade transition.
 - Support light and dark appearance.
@@ -149,8 +191,10 @@ deferred. The data model should not prevent adding them later.
 ## Architecture boundaries
 
 - `EdgeMonitor`: event monitors, pointer/display resolution, trigger decisions.
-- `PanelGeometry`: pure calculations for left/right hidden and visible frames.
-- `PanelCoordinator`: AppKit panel lifecycle and animation only.
+- `PanelGeometry`: pure calculations for the rail and card frames, hidden and
+  visible, on both edges.
+- `PanelCoordinator`: AppKit lifecycle and animation for both panels only.
+- `MarkdownEditing`: pure Markdown source insertions and their caret rules.
 - `NoteStore`: SwiftData CRUD and ordering.
 - `MarkdownParser`: pure Markdown block parsing for the preview.
 - SwiftUI views: tabs, editor, preview, menu, and settings; no global event logic.
@@ -160,9 +204,12 @@ deferred. The data model should not prevent adding them later.
 
 Automated tests must cover:
 
-- left and right visible/hidden panel geometry
+- left and right visible/hidden rail geometry
 - the peeking height for zero, one, and many notes, its top anchor, and the
   usable-height cap that turns into scrolling
+- the card's alignment to the selected tab and its clamping inside the visible
+  screen, on both edges, for zero, one, and many notes
+- the pure Markdown insertion transformations and their caret rules
 - Markdown block parsing and the "notes open in `편집`" rule
 - switching side while peeking and while a note is open
 - reveal/hide delay cancellation and pinned behavior
@@ -190,6 +237,8 @@ Manual acceptance checklist:
 - Relaunch preserves notes, order, colors, pin state, and settings.
 - With one note the peek window is one tab tall, not full height, and clicks
   beside it reach the app underneath.
+- An open card is compact, aligned to its tab, and clicks above and below it
+  reach the app underneath.
 - With no notes edge hover shows nothing at all.
 - `미리보기` renders the note and leaves the stored source unchanged.
 

@@ -41,12 +41,21 @@ struct SettingsView: View {
             )
 
             slider(
-                "패널 너비",
+                "카드 너비",
                 value: $settings.panelWidth,
                 range: AppSettings.panelWidthRange,
-                step: 10,
+                step: 5,
                 unit: "pt",
                 identifier: "settings-panel-width"
+            )
+
+            slider(
+                "카드 높이",
+                value: $settings.cardHeight,
+                range: AppSettings.cardHeightRange,
+                step: 10,
+                unit: "pt",
+                identifier: "settings-card-height"
             )
 
             Toggle("로그인 시 실행", isOn: $settings.launchAtLogin)

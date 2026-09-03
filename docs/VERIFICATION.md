@@ -11,7 +11,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 173 tests, 0 failures |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 225 tests, 0 failures (was 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -19,8 +19,12 @@ All commands run from a clean checkout of this worktree.
 
 | Required coverage | Suite | Tests |
 | --- | --- | --- |
-| Left and right visible/hidden panel geometry | `PanelGeometryTests` | 28 |
-| Peek height for zero/one/many notes, top anchor, usable-height cap and scroll | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testAFewNotesPeekAtTheirCombinedHeight`, `testManyNotesCapThePeekToTheUsableHeightAndScroll`, `testPeekIsTopAnchoredInsideTheUsableFrame`, `testACappedPeekStillClearsTheMenuBarAndDock`, `testPeekingMirrorsAcrossSides`, `testTheExpandedEditorKeepsTheFullUsableHeight` |
+| Left and right visible/hidden rail geometry | `PanelGeometryTests` | 27 |
+| Card alignment to the selected tab, clamping, and mirroring | `PanelCardGeometryTests` | 16 |
+| Pure Markdown insertion transformations and caret rules | `MarkdownEditingTests` | 20 |
+| The insertion bridge onto the live `NSTextView` | `BodyTextViewBoxTests` | 7 |
+| The tab label is derived, not a stored truncation | `NoteTabTitleTests` | 6 |
+| Peek height for zero/one/many notes, top anchor, usable-height cap and scroll | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testAFewNotesPeekAtTheirCombinedHeight`, `testManyNotesCapThePeekToTheUsableHeightAndScroll`, `testPeekIsTopAnchoredInsideTheUsableFrame`, `testACappedPeekStillClearsTheMenuBarAndDock`, `testPeekingMirrorsAcrossSides` |
 | Markdown block parsing | `MarkdownParserTests` | 24 |
 | Notes open in `편집` so typing works at once | `NoteEditorModeTests` | 6 |
 | The body editor survives a tab switch instead of being rebuilt | `NoteEditorFocusTests` | 1 |
@@ -28,20 +32,28 @@ All commands run from a clean checkout of this worktree.
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
 | External-vs-internal multi-display edge classification | `ScreenEdgeResolverTests`, `EdgeMonitorTests` | 17 + 19 |
-| Settings persistence and invalid-value fallback | `AppSettingsTests` | 14 |
+| Settings persistence, invalid-value fallback, and card-height defaults | `AppSettingsTests` | 16 |
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
 
-Suite totals: `AppSettingsTests` 14, `ClickClassifierTests` 8,
-`EdgeMonitorTests` 19, `MarkdownParserTests` 24, `NoteEditorFocusTests` 1,
-`NoteEditorModeTests` 6, `NoteStoreTests` 17, `PanelGeometryTests` 28,
-`PanelStateMachineTests` 28, `PanelWindowTests` 6, `PresentationFenceTests` 5,
-`ScreenEdgeResolverTests` 17. Total 173, up from 131 before the peek/Markdown
-change; no prior test was removed.
+Suite totals: `AppSettingsTests` 16, `BodyTextViewBoxTests` 7,
+`ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownEditingTests` 20,
+`MarkdownParserTests` 24, `NoteEditorFocusTests` 1, `NoteEditorModeTests` 6,
+`NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 16,
+`PanelGeometryTests` 27, `PanelStateMachineTests` 28, `PanelWindowTests` 6,
+`PresentationFenceTests` 5, `ScreenEdgeResolverTests` 17. Total 225, up from 173
+before the compact-card change.
+
+Only the assertions that pinned the *replaced* behavior changed:
+`PanelGeometryTests` lost `testTheExpandedEditorKeepsTheFullUsableHeight` and
+`testWidthsCoverRailOnlyAndRailPlusPanel` and now calls
+`railVisibleFrame`/`railHiddenFrame` instead of `visibleFrame(expanded:)`;
+`ClickClassifierTests` and `EdgeMonitorTests` pass window numbers and frames as
+arrays. Every other pre-existing test is unchanged and still passing.
 
 Tests use no timers and no sleeps: `PanelStateMachine` takes timer expiry as an
 input event, and `EdgeMonitor` classifies injected pointer locations against
 injected `ScreenSnapshot`s, so results are deterministic. The one exception is
-`NoteEditorFocusTests`, which hosts the real `PanelRootView` in a real
+`NoteEditorFocusTests`, which hosts the real `NoteCardHostView` in a real
 `KeyablePanel` and has to let SwiftUI render. It polls for the rendered body
 text rather than sleeping a fixed amount, returns as soon as the condition
 holds — 0.11 s in practice — and gives up instead of hanging.
@@ -84,6 +96,11 @@ Codex also exercised the built app through macOS accessibility and window APIs:
   with an empty app store and the test data remains recoverable.
 
 ## Focus regression in `4b500b6` — diagnosed, fixed, re-tested at runtime
+
+> Historical record. `PanelRootView` and `NoteEditorView` were later replaced by
+> `RailView` and `NoteCardView` for the compact-card layout; the rule this
+> section established — one editor instance outliving the selection, asking for
+> focus itself on the next main-actor turn — carried over unchanged.
 
 Codex reviewed the built app at pid 16901 through accessibility and found that
 pressing a rail tab changed the selection and showed `편집`, but reported
@@ -240,14 +257,75 @@ this headless run. Each row lists what to do and what to look for.
 | 16 | Tab shape mirrors and stays flush | **Passed by Codex** | Runtime captures showed the tabs flush to the configured edge, rounded only on the inward/free end, with transparent gaps and editor-only material. Left and right placement both worked. |
 | 17 | Reorder still works in the shrink-wrapped window | **Not run — new** | With three notes peeking, drag the middle tab to the top. The order must persist across a relaunch. |
 | 18 | `편집` / `미리보기` behaves | **Partly passed by Codex** | The Markdown cases rendered, switching back preserved the 132-byte source, and both tab changes and preview-to-edit returned focus to the body immediately and after 0.5 s. Text selection and long-content scrolling remain manual checks. |
-| 19 | New note from the editor toolbar | **Not run — new** | With a note open, click `+` in the toolbar. A new note is created, selected, and ready for typing, exactly as `새 노트` does. |
+| 19 | New note from the card footer | **Not run — new** | With a note open, use footer `⋯` → `새 노트`. A new note is created, selected, and ready for typing, exactly as `새 노트` does. |
+| 20 | The open card is compact and aligned to its tab | **Not run — new** | Open the third tab. The card's top edge must meet that tab's top edge, its size must be the configured 285 × 300 pt, and it must not stretch to the screen height. |
+| 21 | Clicks above and below the card reach the app underneath | **Not run — new** | With a card open near the top of the screen, click well below it in Safari or Finder. That app must receive the click; SideNote owns no window there. |
+| 22 | The card stays inside the screen for a low tab | **Not run — new** | With enough notes to fill the rail, open the last tab. The card must be pushed back up so its bottom stays above the Dock, keeping its full height. |
+| 23 | Markdown controls insert at the caret | **Not run — new** | Select a word and press **B**; it becomes `**word**` with the word still selected. Press **B** again to unwrap. With the caret on a line, press the checklist control; the line gains `- [ ] ` and the caret keeps its place. `⌘Z` restores the source. |
+| 24 | The card height preference applies live | **Not run — new** | With a note open, change `카드 높이` in `설정`. The open card resizes without a relaunch and stays inside the usable frame. |
 
 ## Definition of done
 
 | Criterion | Status |
 | --- | --- |
 | Builds from a clean checkout | Met |
-| Automated tests pass | Met — 173/173 |
+| Automated tests pass | Met — 225/225 |
 | Manual checklist recorded with results | Recorded above; rows 2, 3 and 16 passed, rows 14, 15 and 18 partly passed, and rows 17 and 19 remain unrun. The remaining hardware scenarios are not marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |
+
+## Compact edge-note layout — what is proven and what is not
+
+The full-height expanded editor was replaced with a compact card aligned to the
+selected tab. The peek rail is unchanged in behavior: it still shows only the
+rounded tabs, shrink-wrapped to the tab stack.
+
+### Why two windows
+
+A single window would have to cover the union of the tab stack and the card. The
+tab stack grows to the usable height while the card stays at ~300 pt, so that
+union carries a tall transparent region beside the card — and a transparent
+region of an `NSPanel` still swallows every click that lands in it, which is the
+exact defect the shrink-wrapped peek exists to avoid. `PanelCoordinator`
+therefore owns two panels, and
+`PanelCardGeometryTests.testTheTwoWindowsCoverLessThanTheirBoundingUnion`
+asserts the two shrink-wrapped frames cover strictly less than that union.
+
+Click classification follows: `ClickClassifier` now matches a local click's
+`NSEvent.windowNumber` against **every** on-screen edge window, and another
+app's click against every frame.
+
+| Behavior | Proven automatically | Runtime result / remaining check |
+| --- | --- | --- |
+| Card size | `PanelCardGeometryTests` asserts the card is exactly the configured width and height and strictly shorter than the usable height | Checklist row 20 |
+| Card alignment to the selected tab | The card's `maxY` equals `railTopY - index × tabPitch` for every in-range tab, on both edges, and moves down exactly one tab pitch per row | Checklist row 20 |
+| Clamping inside the visible screen | Every tab of a 60-note rail, on three screen shapes (plain, bottom Dock, left Dock) and both edges, produces a card fully inside `visibleFrame` inset by 12 pt, at full height | Checklist row 22 |
+| Zero / one / many notes | `hasPeekContent` is false at zero; one note peeks at one tab and its card sits at the top tab; 200 notes still place every card beside the rail | Checklist rows 14 and 20 |
+| Mirroring | Rail and card frames mirror across `PanelSide` in size, `y`, and edge distance; hidden frames are pure translations fully outside the display | Checklist rows 2, 13, 16 |
+| Markdown insertions | `MarkdownEditingTests` covers all seven controls for empty and non-empty selections, multi-line selections, toggling off, and out-of-range selections; `BodyTextViewBoxTests` replays each one through a real `NSTextView` and checks the resulting caret | Checklist row 23 |
+| Undo | `BodyTextViewBoxTests.testInsertingIsUndoable` — this caught a real defect: setting the selection *after* `insertText` made AppKit restore an out-of-bounds selection on undo, raising `NSRangeException`. The insertion now moves the selection inside the `shouldChangeText`/`didChangeText` transaction | Checklist row 23 |
+| Tab label elision | `NoteTabTitleTests` proves `tabTitle` is derived and reversible; `title` and `displayTitle` keep the whole string | Visual only |
+| Click-through above and below the card | Not assertable here: it is an AppKit hit-testing property. The geometry tests prove SideNote owns no window in those regions | Checklist row 21 |
+| The body editor survives a tab switch | `NoteEditorFocusTests`, now hosting `NoteCardHostView` | Checklist row 3 |
+
+### Rendering check
+
+`NoteCardHostView` and `RailView` were rendered offscreen at their real sizes
+(285 × 300 and 32 × 300) against an **in-memory** `NoteStore`; no on-disk store
+was opened and the app was never launched. The card showed the pastel ground,
+the title field, Markdown source, and a one-row footer holding the `고정` pill,
+all seven insertion controls, the preview toggle, and the overflow menu inside
+285 pt.
+
+That check caught one real defect: a rotated `Text` still occupies its full
+horizontal width in layout, so at a 32 pt tab width the tab titles were clipped
+away entirely. Titles are now upright stacked characters, which is also what the
+reference does.
+
+### Not done here
+
+The app was not launched against the user's real store, per the task's safety
+constraint: `HOME` does not redirect `FileManager.applicationSupportDirectory`
+on this system, so an isolated run is only possible through the `NoteStore`
+`directory:` injection the tests use. Checklist rows 20–24 therefore remain
+manual.

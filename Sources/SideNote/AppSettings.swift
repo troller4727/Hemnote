@@ -13,6 +13,7 @@ public final class AppSettings {
         public static let revealDelay = "revealDelayMilliseconds"
         public static let hideDelay = "hideDelayMilliseconds"
         public static let panelWidth = "panelWidth"
+        public static let cardHeight = "cardHeight"
         public static let launchAtLogin = "launchAtLogin"
     }
 
@@ -23,8 +24,12 @@ public final class AppSettings {
     public static let defaultRevealDelay: Double = 120
     public static let hideDelayRange: ClosedRange<Double> = 0...2000
     public static let defaultHideDelay: Double = 400
+    /// Width of the note card, not counting the tab column beside it.
     public static let panelWidthRange: ClosedRange<Double> = 280...600
-    public static let defaultPanelWidth: Double = 380
+    /// Compact by default: the card is a note, not a full-height editor.
+    public static let defaultPanelWidth: Double = 285
+    public static let cardHeightRange: ClosedRange<Double> = 200...700
+    public static let defaultCardHeight: Double = 300
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -37,6 +42,7 @@ public final class AppSettings {
     private var revealDelayStorage: Double
     private var hideDelayStorage: Double
     private var panelWidthStorage: Double
+    private var cardHeightStorage: Double
     private var launchAtLoginStorage: Bool
 
     public init(defaults: UserDefaults = .standard) {
@@ -46,6 +52,7 @@ public final class AppSettings {
         revealDelayStorage = Self.read(defaults, Key.revealDelay, Self.defaultRevealDelay, Self.revealDelayRange)
         hideDelayStorage = Self.read(defaults, Key.hideDelay, Self.defaultHideDelay, Self.hideDelayRange)
         panelWidthStorage = Self.read(defaults, Key.panelWidth, Self.defaultPanelWidth, Self.panelWidthRange)
+        cardHeightStorage = Self.read(defaults, Key.cardHeight, Self.defaultCardHeight, Self.cardHeightRange)
         launchAtLoginStorage = defaults.bool(forKey: Key.launchAtLogin)
     }
 
@@ -82,6 +89,15 @@ public final class AppSettings {
         get { panelWidthStorage }
         set {
             persist(newValue, Key.panelWidth, Self.panelWidthRange) { panelWidthStorage = $0 }
+        }
+    }
+
+    /// Height of the note card. Absent from an older defaults domain, which
+    /// simply reads back as `defaultCardHeight`; nothing is migrated.
+    public var cardHeight: Double {
+        get { cardHeightStorage }
+        set {
+            persist(newValue, Key.cardHeight, Self.cardHeightRange) { cardHeightStorage = $0 }
         }
     }
 
