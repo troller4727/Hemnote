@@ -1,7 +1,7 @@
 # SideNote MVP verification
 
 Environment: macOS 26.6.2 (25G83), Xcode 26.6 (17F113), Swift 6.3.3,
-XcodeGen 2.46.0. Branch `macos-hover-notes`.
+XcodeGen 2.46.0. Branch `sidenote-claude-implementation`.
 
 ## Automated — completed
 
@@ -11,7 +11,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 131 tests, 0 failures |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 172 tests, 0 failures |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -19,7 +19,10 @@ All commands run from a clean checkout of this worktree.
 
 | Required coverage | Suite | Tests |
 | --- | --- | --- |
-| Left and right visible/hidden panel geometry | `PanelGeometryTests` | 17 |
+| Left and right visible/hidden panel geometry | `PanelGeometryTests` | 28 |
+| Peek height for zero/one/many notes, top anchor, usable-height cap and scroll | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testAFewNotesPeekAtTheirCombinedHeight`, `testManyNotesCapThePeekToTheUsableHeightAndScroll`, `testPeekIsTopAnchoredInsideTheUsableFrame`, `testACappedPeekStillClearsTheMenuBarAndDock`, `testPeekingMirrorsAcrossSides`, `testTheExpandedEditorKeepsTheFullUsableHeight` |
+| Markdown block parsing | `MarkdownParserTests` | 24 |
+| Notes open in `편집` so typing works at once | `NoteEditorModeTests` | 6 |
 | Switching side while peeking and while a note is open | `PanelStateMachineTests` | `testSwitchingSideWhilePeeking…`, `…WhileANoteIsOpen…`, `…WhilePinned…`, `…WhileHidden…` |
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
@@ -28,15 +31,20 @@ All commands run from a clean checkout of this worktree.
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
 
 Suite totals: `AppSettingsTests` 14, `ClickClassifierTests` 8,
-`EdgeMonitorTests` 19, `NoteStoreTests` 17, `PanelGeometryTests` 17,
-`PanelStateMachineTests` 28, `PanelWindowTests` 6, `PresentationFenceTests` 5,
-`ScreenEdgeResolverTests` 17. Total 131.
+`EdgeMonitorTests` 19, `MarkdownParserTests` 24, `NoteEditorModeTests` 6,
+`NoteStoreTests` 17, `PanelGeometryTests` 28, `PanelStateMachineTests` 28,
+`PanelWindowTests` 6, `PresentationFenceTests` 5, `ScreenEdgeResolverTests` 17.
+Total 172, up from 131 before the peek/Markdown change; no prior test was
+removed.
 
 Tests use no timers and no sleeps: `PanelStateMachine` takes timer expiry as an
 input event, and `EdgeMonitor` classifies injected pointer locations against
 injected `ScreenSnapshot`s, so results are deterministic.
 
 ### Independent Codex verification
+
+The Codex run below predates the peek-rail and Markdown change and covers the
+131-test state of the branch. Its findings still hold; its counts do not.
 
 After the Claude implementation and review fixes were complete, Codex repeated
 the build from a separate DerivedData directory. The result bundle reports 131
@@ -73,6 +81,27 @@ Codex also exercised the built app through macOS accessibility and window APIs:
 for mouse movement and mouse-down, plus a **local**-only `keyDown` monitor for
 Escape. None of these require Accessibility, Input Monitoring, or Screen
 Recording. No global keyboard monitor and no `CGEventTap` is installed.
+
+## Peek rail and Markdown change — what is proven and what is not
+
+This round removed the full-height rail background and the rail's `+` button,
+shrink-wrapped the peeking window to the tab stack, and made the note body
+Markdown with a local preview. The pure parts are asserted; every visual and
+click-through claim needs a runtime pass.
+
+| Behavior | Proven automatically | Still needs runtime verification |
+| --- | --- | --- |
+| Peek window height | `PanelGeometryTests` asserts the peeking frame is exactly `noteCount × (tabHeight + tabSpacing)`, top-anchored at `usableFrame.maxY - inset`, and capped to the usable height. Reverting to the old full-height frame fails 3 of them | That the rendered `List` really occupies that pitch, so no tab is clipped and no empty strip remains |
+| Empty state | `hasPeekContent` is `false` at zero notes and `SideNoteController` dismisses instead of presenting | That edge hover with an empty store shows nothing and creates no window |
+| Click-through beside the tabs | Not assertable here: it is an AppKit hit-testing property of a transparent window region | Clicking the screen edge above/below the tab stack must reach the app underneath |
+| Tab shape and flushness | Frames are asserted flush to `displayFrame.minX`/`maxX` for both sides | That only the inward corners are rounded, at the larger radius, with transparent gaps, and that the material paints behind the editor only |
+| Reorder, selection, pin, color | Unchanged code paths, covered by `NoteStoreTests` and `PanelStateMachineTests` | Drag-to-reorder still works inside the shrink-wrapped window |
+| Markdown preview | `MarkdownParserTests` covers every supported block, and `NoteEditorModeTests` covers the "always opens in `편집`" rule | That `미리보기` renders, is selectable and scrollable, and that switching back to `편집` shows the untouched source |
+| New note from the editor | Button wired to the same `controller.newNote()` as the menu command | The toolbar `+` and `새 노트` both create and open a note |
+
+No data migration was needed: `Note.body` keeps its type and contents, and the
+preview only reads it. No package, no network call, and no protected-permission
+API was added — the `grep` in the static checks above still returns no matches.
 
 ## Codex review findings — status
 
@@ -112,14 +141,20 @@ this headless run. Each row lists what to do and what to look for.
 | 10 | Light and dark appearance | **Not run** | Toggle `System Settings → Appearance`. The panel material, tab colors, and editor text stay legible in both. |
 | 11 | Clicking in Settings hides an unpinned panel | **Not run — re-test for findings 7 and 9** | Open a note, then open `설정` **positioned so it overlaps the panel** and click inside it. The unpinned panel hides after the hide delay. Clicking inside the note editor, and clicking a rail tab, must never hide it. |
 | 12 | Rapid hide-then-reveal leaves no stranded panel | **Not run — re-test for finding 5** | Move the pointer off the panel and back onto the edge within the hide delay, repeatedly. The panel must end up visible, never ordered out by the interrupted dismiss. |
-| 13 | A left or right Dock does not detach the rail from the edge | **Not run — re-test for finding 8** | Move the Dock to the left, then to the right (`System Settings → Desktop & Dock → Position on screen`). For both `표시 위치` settings the rail must appear flush against the physical screen edge the pointer triggered, not offset by the Dock's width, and must still clear the menu bar vertically. |
+| 13 | A left or right Dock does not detach the tabs from the edge | **Not run — re-test for finding 8** | Move the Dock to the left, then to the right (`System Settings → Desktop & Dock → Position on screen`). For both `표시 위치` settings the tabs must appear flush against the physical screen edge the pointer triggered, not offset by the Dock's width, and must still clear the menu bar vertically. |
+| 14 | The peek shows only tabs, sized to them | **Not run — new** | With one note, hover the edge. Exactly one tab appears, hanging from the top of the usable area. There is no material slab, no full-height strip, and no `+` button. Repeat with four notes and with more notes than fit: the stack must cap at the usable height and scroll. |
+| 15 | Clicks beside the tabs reach the app underneath | **Not run — new** | While peeking with one note, click the screen edge well below the tab. A window behind SideNote must receive that click; the peek must not swallow it. |
+| 16 | Tab shape mirrors and stays flush | **Not run — new** | For each `표시 위치`, confirm the tabs touch the physical edge, that only the inward corners are rounded, that the gaps between tabs show the desktop through, and that opening a note paints the material behind the editor only. |
+| 17 | Reorder still works in the shrink-wrapped window | **Not run — new** | With three notes peeking, drag the middle tab to the top. The order must persist across a relaunch. |
+| 18 | `편집` / `미리보기` behaves | **Not run — new** | Open a note, type Markdown covering a heading, a list, a quote, a link, inline code, a fenced block and a rule. Switch to `미리보기`: it renders, text is selectable, long content scrolls. Switch back: the source is byte-identical. Click another tab: the editor opens in `편집` and accepts typing at once. |
+| 19 | New note from the editor toolbar | **Not run — new** | With a note open, click `+` in the toolbar. A new note is created, selected, and ready for typing, exactly as `새 노트` does. |
 
 ## Definition of done
 
 | Criterion | Status |
 | --- | --- |
 | Builds from a clean checkout | Met |
-| Automated tests pass | Met — 131/131 |
-| Manual checklist recorded with results | Recorded above; rows 2 and 3 passed in Codex runtime checks. The remaining hardware scenarios are **not** marked passed |
+| Automated tests pass | Met — 172/172 |
+| Manual checklist recorded with results | Recorded above; rows 2 and 3 passed in Codex runtime checks before this change. Rows 14–19 are new and **not** run. The remaining hardware scenarios are **not** marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |

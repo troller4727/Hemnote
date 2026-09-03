@@ -3,7 +3,12 @@
 ## Product source of truth
 
 Read `docs/MVP_SPEC.md` before changing product behavior. Do not expand the MVP
-with cloud sync, accounts, AI features, rich text, Markdown, images, or analytics.
+with cloud sync, accounts, AI features, rich text, images, or analytics.
+
+Markdown is in scope: the note body is Markdown source and the editor offers a
+read-only preview. Parse and render it locally with Foundation and SwiftUI - no
+package dependency, no network, and no data migration. Keep the block parser
+pure so it stays unit-testable.
 
 ## Implementation ownership
 

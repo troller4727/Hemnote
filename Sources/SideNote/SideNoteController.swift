@@ -144,7 +144,14 @@ public final class SideNoteController {
                 hideWork?.cancel()
                 hideWork = nil
             case .present(let expanded):
-                coordinator?.present(geometry: geometry, expanded: expanded)
+                let geometry = geometry
+                // With no notes there is no tab stack to show, and an empty
+                // window would still swallow clicks at the screen edge.
+                if !expanded && !geometry.hasPeekContent {
+                    coordinator?.dismiss(geometry: geometry)
+                } else {
+                    coordinator?.present(geometry: geometry, expanded: expanded)
+                }
             case .dismiss:
                 coordinator?.dismiss(geometry: geometry)
             case .activateApp:
@@ -177,7 +184,8 @@ public final class SideNoteController {
         return PanelGeometry(
             side: settings.side,
             screen: screen,
-            panelWidth: CGFloat(settings.panelWidth)
+            panelWidth: CGFloat(settings.panelWidth),
+            noteCount: notes.count
         )
     }
 

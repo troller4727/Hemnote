@@ -3,9 +3,9 @@
 ## Product goal
 
 SideNote is a private, Mac-only notes utility. Moving the pointer to a configured
-screen edge reveals a slim vertical rail of note tabs. Clicking a tab slides only
-that note into view from the same edge. Notes and settings stay on the Mac; the
-app has no account, server, analytics, or AI/API dependency at runtime.
+screen edge reveals a slim vertical stack of note tabs. Clicking a tab slides
+only that note into view from the same edge. Notes and settings stay on the Mac;
+the app has no account, server, analytics, or AI/API dependency at runtime.
 
 ## Supported environment
 
@@ -19,7 +19,7 @@ app has no account, server, analytics, or AI/API dependency at runtime.
 The interaction is a small state machine:
 
 1. `hidden`: no note content is visible.
-2. `peeking`: entering the configured edge reveals a narrow vertical tab rail.
+2. `peeking`: entering the configured edge reveals the vertical tab stack.
 3. `open(noteID)`: clicking a tab slides that note panel inward.
 4. `pinned(noteID)`: the selected note remains visible when the pointer leaves.
 
@@ -32,13 +32,13 @@ current note in the same panel.
 - Settings exposes a segmented control labelled `표시 위치` with `왼쪽` and
   `오른쪽` choices.
 - Changing the side takes effect immediately without restarting the app.
-- The pointer trigger, peek rail, panel placement, rounded corners, shadow, and
+- The pointer trigger, tab stack, panel placement, rounded corners, shadow, and
   slide animation all mirror together.
-- Left: the rail and panel enter from `screen.frame.minX` and slide rightward.
-- Right: the rail and panel enter from `screen.frame.maxX` and slide leftward.
+- Left: the tabs and panel enter from `screen.frame.minX` and slide rightward.
+- Right: the tabs and panel enter from `screen.frame.maxX` and slide leftward.
 - The trigger zone is 6 points wide by default and configurable from 2...16.
 - A 120 ms reveal delay prevents accidental activation while crossing displays.
-- A 400 ms delayed hide begins after the pointer leaves both rail and panel.
+- A 400 ms delayed hide begins after the pointer leaves both tabs and panel.
   Re-entry cancels the pending hide.
 - `Escape` hides an unpinned panel. Clicking outside hides it after the same
   delay. Editing must never close the panel unexpectedly.
@@ -50,14 +50,19 @@ current note in the same panel.
 - Treat each display's chosen outer edge as eligible; internal shared edges must
   not reveal a panel when another display continues immediately beyond them.
 - Position the panel within the selected display's usable vertical frame.
-- The rail and panel should follow the current Space and remain eligible beside
+- The tabs and panel should follow the current Space and remain eligible beside
   full-screen apps where AppKit permits it.
 
 ## Windows and event monitoring
 
 - Use AppKit `NSPanel` managed by a dedicated `PanelCoordinator`.
 - Host SwiftUI content through `NSHostingView` or `NSHostingController`.
-- The peek rail must not activate the app merely because it appears.
+- The peek window must not activate the app merely because it appears.
+- While peeking, the window is shrink-wrapped to the tab stack's exact height and
+  top-anchored inside the usable frame, capped to the usable height. A
+  full-height window that is merely transparent is not acceptable: it would still
+  intercept clicks along the whole screen edge.
+- With no notes, edge hover shows no window at all.
 - Clicking a note tab may activate the app and make the editor key.
 - Use matching global and local `NSEvent` monitors for mouse movement so edge
   detection works whether this app or another app is active.
@@ -75,7 +80,7 @@ Use SwiftData for local persistence.
 
 - stable UUID
 - title
-- plain-text body
+- Markdown source body
 - tab color token
 - sort order
 - created date
@@ -85,14 +90,33 @@ Use SwiftData for local persistence.
 The MVP supports:
 
 - create note
-- edit title and body with autosave
+- edit title and Markdown body with autosave
+- switch the body between `편집` and `미리보기`
 - delete with confirmation
 - reorder tabs
 - select tab color from a small fixed palette
 - pin/unpin the current note
 
-Rich text, Markdown rendering, checklists, images, iCloud sync, and collaboration
-are explicitly deferred. The data model should not prevent adding them later.
+### Markdown
+
+The body is Markdown source, stored verbatim. There is no rendered copy and no
+data migration: every existing plain-text note is already valid Markdown.
+
+- The editor offers an accessible `편집` / `미리보기` control.
+- `편집` is the existing autosaving `TextEditor` over the raw source.
+- Opening or switching notes always returns to `편집`, so a tab click still
+  accepts typing immediately.
+- `미리보기` renders the source locally and is selectable and scrollable. It
+  never writes back.
+- Preview supports headings, paragraphs, bold, italic, links, unordered and
+  ordered lists, block quotes, inline code, fenced code blocks, and horizontal
+  rules.
+- Block structure is parsed by a pure, deterministic local parser
+  (`MarkdownParser`); inline spans come from Foundation's
+  `AttributedString(markdown:)`. No package dependency and no network.
+
+Rich text, checklists, images, iCloud sync, and collaboration are explicitly
+deferred. The data model should not prevent adding them later.
 
 ## App shell and settings
 
@@ -109,8 +133,15 @@ are explicitly deferred. The data model should not prevent adding them later.
 
 - Native macOS material background, rounded inward corners, and a restrained
   shadow rather than a web-style window.
-- The hidden edge shows nothing. Peeking shows only colored tabs and short note
-  titles. Opening shows the selected note and keeps the rail attached.
+- The hidden edge shows nothing. Peeking shows only the colored tabs and their
+  short titles - no rail background, no material slab, and no `+` button.
+  Opening shows the selected note and keeps the tabs attached.
+- Tabs stay flush against the configured physical screen edge. Only the free
+  inward end is rounded: right-side tabs round their left corners and leave the
+  right square; left-side tabs mirror this. Gaps between tabs are transparent.
+- The material background, border, and rounded inward corners belong to the
+  expanded editor only and must not paint behind the tabs.
+- New notes come from the expanded editor's toolbar and the menu-bar command.
 - Animation target: 180...240 ms with an ease-out curve.
 - Respect Reduce Motion by using an immediate or cross-fade transition.
 - Support light and dark appearance.
@@ -121,7 +152,8 @@ are explicitly deferred. The data model should not prevent adding them later.
 - `PanelGeometry`: pure calculations for left/right hidden and visible frames.
 - `PanelCoordinator`: AppKit panel lifecycle and animation only.
 - `NoteStore`: SwiftData CRUD and ordering.
-- SwiftUI views: rail, editor, menu, and settings; no global event logic.
+- `MarkdownParser`: pure Markdown block parsing for the preview.
+- SwiftUI views: tabs, editor, preview, menu, and settings; no global event logic.
 - `AppSettings`: persisted user defaults with typed validation.
 
 ## Required verification
@@ -129,6 +161,9 @@ are explicitly deferred. The data model should not prevent adding them later.
 Automated tests must cover:
 
 - left and right visible/hidden panel geometry
+- the peeking height for zero, one, and many notes, its top anchor, and the
+  usable-height cap that turns into scrolling
+- Markdown block parsing and the "notes open in `편집`" rule
 - switching side while peeking and while a note is open
 - reveal/hide delay cancellation and pinned behavior
 - exactly one selected note
@@ -153,6 +188,10 @@ Manual acceptance checklist:
   produce a stranded or permanently visible panel.
 - No protected macOS permission prompt appears.
 - Relaunch preserves notes, order, colors, pin state, and settings.
+- With one note the peek window is one tab tall, not full height, and clicks
+  beside it reach the app underneath.
+- With no notes edge hover shows nothing at all.
+- `미리보기` renders the note and leaves the stored source unchanged.
 
 ## Definition of done
 

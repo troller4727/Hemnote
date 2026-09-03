@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// Plain-text editor for the selected note. Typing autosaves; nothing here may
-/// close the panel.
+/// Editor for the selected note. The body is Markdown source: `편집` autosaves
+/// the raw text, `미리보기` renders it locally and never writes back. Nothing
+/// here may close the panel.
 struct NoteEditorView: View {
     @Bindable var controller: SideNoteController
     @Bindable var note: Note
     @State private var isConfirmingDelete = false
+    @State private var editorMode = NoteEditorModeState()
     @FocusState private var bodyFocused: Bool
 
     var body: some View {
@@ -19,23 +21,36 @@ struct NoteEditorView: View {
                 .accessibilityIdentifier("note-title-field")
                 .onChange(of: note.title) { controller.touch(note) }
 
+            modePicker
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+
             Divider()
 
-            TextEditor(text: $note.body)
-                .font(.system(size: 13))
-                .scrollContentBackground(.hidden)
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
-                .focused($bodyFocused)
-                .accessibilityIdentifier("note-body-editor")
-                .onChange(of: note.body) { controller.touch(note) }
+            if editorMode.mode == .edit {
+                TextEditor(text: $note.body)
+                    .font(.system(size: 13))
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 6)
+                    .focused($bodyFocused)
+                    .accessibilityIdentifier("note-body-editor")
+                    .accessibilityLabel("노트 본문 (Markdown)")
+                    .onChange(of: note.body) { controller.touch(note) }
+            } else {
+                NotePreviewView(source: note.body)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
 
             Divider()
             toolbar
         }
         // Runs after the view is installed, so focus lands once the panel has
         // been presented and made key - typing works straight after a tab click.
-        .task(id: note.id) { bodyFocused = true }
+        .task(id: note.id) {
+            editorMode.select(noteID: note.id)
+            bodyFocused = true
+        }
         .confirmationDialog(
             "이 노트를 삭제할까요?",
             isPresented: $isConfirmingDelete,
@@ -48,8 +63,33 @@ struct NoteEditorView: View {
         }
     }
 
+    private var modePicker: some View {
+        Picker("보기 모드", selection: Binding(
+            get: { editorMode.mode },
+            set: { mode in
+                editorMode.show(mode)
+                if mode == .edit { bodyFocused = true }
+            }
+        )) {
+            ForEach(NoteEditorMode.allCases, id: \.self) { mode in
+                Text(mode.localizedTitle).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityIdentifier("note-mode-picker")
+        .accessibilityLabel("보기 모드")
+    }
+
     private var toolbar: some View {
         HStack(spacing: 10) {
+            Button(action: controller.newNote) {
+                Image(systemName: "plus")
+            }
+            .help("새 노트")
+            .accessibilityIdentifier("note-new-button")
+            .accessibilityLabel("새 노트")
+
             Button {
                 controller.togglePin()
             } label: {

@@ -27,7 +27,8 @@ public final class Note {
     /// Stable identity, independent of the SwiftData persistent identifier.
     public var id: UUID = UUID()
     public var title: String = ""
-    /// Plain text only for the MVP; rich text and Markdown are deferred.
+    /// Markdown source, stored verbatim. The editor writes this text and the
+    /// preview only reads it, so there is no separate rendered copy to migrate.
     public var body: String = ""
     public var colorToken: String = NoteColor.blue.rawValue
     public var sortOrder: Int = 0

@@ -1,7 +1,12 @@
 import SwiftUI
 
-/// The panel's whole content: the tab rail plus, when a note is open, the editor.
-/// Layout mirrors with `PanelSide` so the rail always hugs the screen edge.
+/// The panel's whole content: the tab stack plus, when a note is open, the
+/// editor. Layout mirrors with `PanelSide` so the tabs always hug the screen
+/// edge.
+///
+/// The material, border, and rounded inward corners belong to the editor alone.
+/// Painting them behind the rail would put a full-height slab at the screen
+/// edge, which is exactly what the peek is not supposed to show.
 struct PanelRootView: View {
     @Bindable var controller: SideNoteController
 
@@ -15,10 +20,7 @@ struct PanelRootView: View {
                 rail
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(.separator, lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("panel-root")
     }
 
@@ -32,6 +34,10 @@ struct PanelRootView: View {
         if let note = controller.selectedNote {
             NoteEditorView(controller: controller, note: note)
                 .frame(width: CGFloat(controller.settings.panelWidth))
+                .frame(maxHeight: .infinity)
+                .background(.regularMaterial)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(.separator, lineWidth: 1))
                 // A fresh identity per note so focus is re-established when the
                 // user switches tabs, not just on the first open.
                 .id(note.id)
@@ -39,14 +45,16 @@ struct PanelRootView: View {
         }
     }
 
-    /// Only the inward corners are rounded; the edge side stays flush.
+    /// Only the editor's inward corners are rounded; the rail side stays square
+    /// where it meets the tabs.
     private var shape: UnevenRoundedRectangle {
-        let radius: CGFloat = 12
+        let radius = PanelGeometry.cornerRadius
+        let isLeft = controller.settings.side == .left
         return UnevenRoundedRectangle(
-            topLeadingRadius: controller.settings.side == .left ? 0 : radius,
-            bottomLeadingRadius: controller.settings.side == .left ? 0 : radius,
-            bottomTrailingRadius: controller.settings.side == .left ? radius : 0,
-            topTrailingRadius: controller.settings.side == .left ? radius : 0
+            topLeadingRadius: isLeft ? 0 : radius,
+            bottomLeadingRadius: isLeft ? 0 : radius,
+            bottomTrailingRadius: isLeft ? radius : 0,
+            topTrailingRadius: isLeft ? radius : 0
         )
     }
 }

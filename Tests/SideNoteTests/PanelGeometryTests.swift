@@ -31,11 +31,20 @@ final class PanelGeometryTests: XCTestCase {
         )
     }
 
-    private func geometry(_ side: PanelSide, _ screen: ScreenSnapshot? = nil) -> PanelGeometry {
+    /// Enough tabs that the peek stack is taller than any screen used here, so
+    /// the pre-existing frame assertions still see a non-degenerate window.
+    private let noteCount = 12
+
+    private func geometry(
+        _ side: PanelSide,
+        _ screen: ScreenSnapshot? = nil,
+        noteCount: Int? = nil
+    ) -> PanelGeometry {
         PanelGeometry(
             side: side,
             screen: screen ?? ScreenSnapshot(frame: display),
-            panelWidth: panelWidth
+            panelWidth: panelWidth,
+            noteCount: noteCount ?? self.noteCount
         )
     }
 
@@ -178,5 +187,110 @@ final class PanelGeometryTests: XCTestCase {
         XCTAssertEqual(plain.visibleFrame, plain.frame)
         XCTAssertEqual(geometry(.right, plain).usableFrame, display)
         XCTAssertEqual(geometry(.right, plain).displayFrame, display)
+    }
+
+    // MARK: - Peeking shrink-wraps the tab stack
+
+    private var availableHeight: CGFloat { display.height - inset * 2 }
+    private var tabPitch: CGFloat { PanelGeometry.tabHeight + PanelGeometry.tabSpacing }
+
+    func testTabStackHeightGrowsOneTabAtATime() {
+        XCTAssertEqual(PanelGeometry.tabStackHeight(noteCount: 0), 0)
+        XCTAssertEqual(PanelGeometry.tabStackHeight(noteCount: 1), tabPitch)
+        XCTAssertEqual(PanelGeometry.tabStackHeight(noteCount: 3), tabPitch * 3)
+        XCTAssertEqual(PanelGeometry.tabStackHeight(noteCount: -1), 0, "a negative count is still empty")
+    }
+
+    func testNoNotesMeansNothingToPeekAt() {
+        let g = geometry(.right, noteCount: 0)
+        XCTAssertFalse(g.hasPeekContent, "edge hover must not show an empty window")
+        XCTAssertEqual(g.peekHeight, 0)
+        XCTAssertFalse(g.peekScrolls)
+    }
+
+    func testOneNotePeeksAtExactlyOneTab() {
+        for side in PanelSide.allCases {
+            let g = geometry(side, noteCount: 1)
+            XCTAssertTrue(g.hasPeekContent)
+            let frame = g.visibleFrame(expanded: false)
+            XCTAssertEqual(frame.height, tabPitch, "the window must shrink-wrap the single tab")
+            XCTAssertLessThan(frame.height, availableHeight, "a one-tab peek is not full height")
+            XCTAssertFalse(g.peekScrolls)
+        }
+    }
+
+    func testAFewNotesPeekAtTheirCombinedHeight() {
+        let g = geometry(.right, noteCount: 4)
+        XCTAssertEqual(g.visibleFrame(expanded: false).height, tabPitch * 4)
+        XCTAssertFalse(g.peekScrolls)
+    }
+
+    func testPeekIsTopAnchoredInsideTheUsableFrame() {
+        for side in PanelSide.allCases {
+            for screen in [ScreenSnapshot(frame: display), bottomDock, leftDock, rightDock] {
+                let g = geometry(side, screen, noteCount: 2)
+                let usable = screen.visibleFrame
+                let frame = g.visibleFrame(expanded: false)
+                XCTAssertEqual(frame.maxY, usable.maxY - inset, "the tab stack hangs from the top")
+                XCTAssertEqual(frame.height, tabPitch * 2, "and is only as tall as its two tabs")
+                XCTAssertGreaterThan(
+                    frame.minY,
+                    usable.minY + inset,
+                    "a two-tab peek must not reach the bottom of the usable frame"
+                )
+                XCTAssertEqual(g.hiddenFrame(expanded: false).maxY, frame.maxY)
+                XCTAssertEqual(g.hiddenFrame(expanded: false).height, frame.height)
+            }
+        }
+    }
+
+    func testManyNotesCapThePeekToTheUsableHeightAndScroll() {
+        let many = Int(ceil(availableHeight / tabPitch)) + 5
+        let g = geometry(.right, noteCount: many)
+        XCTAssertGreaterThan(PanelGeometry.tabStackHeight(noteCount: many), availableHeight)
+        XCTAssertEqual(g.peekHeight, availableHeight, "the window must not grow past the usable frame")
+        XCTAssertEqual(g.visibleFrame(expanded: false).height, availableHeight)
+        XCTAssertTrue(g.peekScrolls, "the rail scrolls once the tabs no longer fit")
+    }
+
+    func testACappedPeekStillClearsTheMenuBarAndDock() {
+        let g = geometry(.right, bottomDock, noteCount: 200)
+        let usable = bottomDock.visibleFrame
+        let frame = g.visibleFrame(expanded: false)
+        XCTAssertEqual(frame.maxY, usable.maxY - inset)
+        XCTAssertEqual(frame.minY, usable.minY + inset)
+    }
+
+    func testTheExpandedEditorKeepsTheFullUsableHeight() {
+        for count in [1, 4, 200] {
+            let frame = geometry(.right, bottomDock, noteCount: count).visibleFrame(expanded: true)
+            XCTAssertEqual(frame.height, bottomDock.visibleFrame.height - inset * 2)
+        }
+    }
+
+    func testPeekingMirrorsAcrossSides() {
+        for count in [1, 4, 200] {
+            let left = geometry(.left, leftDock, noteCount: count).visibleFrame(expanded: false)
+            let right = geometry(.right, leftDock, noteCount: count).visibleFrame(expanded: false)
+            XCTAssertEqual(left.size, right.size)
+            XCTAssertEqual(left.origin.y, right.origin.y)
+            XCTAssertEqual(left.minX - display.minX, display.maxX - right.maxX)
+            XCTAssertEqual(left.minX, display.minX, "left tabs stay on the physical edge")
+            XCTAssertEqual(right.maxX, display.maxX, "right tabs stay on the physical edge")
+        }
+    }
+
+    func testPeekHiddenFrameIsAPureTranslationOfTheVisibleOne() {
+        for count in [1, 4, 200] {
+            for side in PanelSide.allCases {
+                let g = geometry(side, leftDock, noteCount: count)
+                XCTAssertEqual(g.visibleFrame(expanded: false).size, g.hiddenFrame(expanded: false).size)
+                XCTAssertEqual(g.visibleFrame(expanded: false).origin.y, g.hiddenFrame(expanded: false).origin.y)
+            }
+        }
+    }
+
+    func testPeekWidthIsTheTabColumnOnly() {
+        XCTAssertEqual(geometry(.right, noteCount: 3).visibleFrame(expanded: false).width, rail)
     }
 }
