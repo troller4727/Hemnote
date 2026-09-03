@@ -277,10 +277,10 @@ this headless run. Each row lists what to do and what to look for.
 | 22 | The card stays inside the screen for a low tab | **Not run — new** | With enough notes to fill the rail, open the last tab. The card must be pushed back up so its bottom stays above the Dock, keeping its full height. |
 | 23 | Markdown controls insert at the caret | **Partly passed by Codex** | The live **B** control inserted `**BOLD**` at the caret and preview rendered it as bold. Selection-preserving toggle, checklist insertion, and `⌘Z` remain manual; their pure/native bridge paths are covered automatically. |
 | 24 | The card height preference applies live | **Not run — new** | With a note open, change `카드 높이` in `설정`. The open card resizes without a relaunch and stays inside the usable frame. |
-| 25 | Dragging the tab stack moves the whole rail | **Not run — new** | Peek the rail, press on any tab, and drag down. The whole stack follows the pointer smoothly, with no queued slide, and stays where it is released. Repeat upward. Read the rail's AX value (identifier `note-rail`) back: it reports the placement as a percentage. |
-| 26 | A completed drag does not open a note | **Not run — new** | Drag the rail from a tab of an *unselected* note and release. No card opens. Then click the same tab without moving: its card opens. |
-| 27 | The open card follows the rail during a drag | **Not run — new** | Open a note, then drag the rail. The card moves with its tab for the whole drag and never detaches; near the bottom it is pushed back up rather than leaving the screen. |
-| 28 | The placement survives a relaunch | **Not run — new** | Drag the rail to the middle, quit from the menu bar, relaunch, and peek. The rail comes back where it was left. |
+| 25 | Dragging the tab stack moves the whole rail | **Partly passed by Codex** | A synthetic system mouse drag moved the 32 × 300 pt rail from Quartz y `-1038` to `-788` and stored position `0.3443526170798898`; another drag moved it to `-658`. Physical drag feel and an upward pass remain manual. |
+| 26 | A completed drag does not open a note | **Passed by Codex with synthetic input** | The first drag ended with only the rail window visible. A zero-travel mouse down/up on the same tab then opened exactly one 285 × 300 pt card. |
+| 27 | The open card follows the rail during a drag | **Partly passed by Codex** | With the first note open, a synthetic drag moved both the rail and card by exactly 130 pt. The near-bottom clamp and physical drag feel remain manual. |
+| 28 | The placement survives a relaunch | **Passed by Codex** | The isolated runtime stored `0.5234159779614325`; after terminating and relaunching, the rail returned to the same Quartz y `-658`. |
 | 29 | A full tab stack cannot be dragged | **Not run — new** | Create enough notes to fill the usable height, then drag the rail. Nothing moves, and the tabs stay inside the menu bar and Dock. |
 | 30 | `Option`-drag still reorders | **Not run — new** | With three notes peeking, hold `Option` and drag the middle tab to the top. The order changes, the rail does *not* move, and the new order survives a relaunch. |
 
@@ -290,7 +290,7 @@ this headless run. Each row lists what to do and what to look for.
 | --- | --- |
 | Builds from a clean checkout | Met |
 | Automated tests pass | Met — 257/257 |
-| Manual checklist recorded with results | Recorded above; rows 2, 3, 16 and 20 passed, rows 14, 15, 18 and 23 partly passed, and rows 17, 19, 21, 22, 24 and the new rows 25-30 remain unrun. The remaining hardware scenarios are not marked passed |
+| Manual checklist recorded with results | Recorded above; rows 2, 3, 16, 20, 26 and 28 passed, rows 14, 15, 18, 23, 25 and 27 partly passed, and rows 17, 19, 21, 22, 24, 29 and 30 remain unrun. Synthetic-input results are labelled explicitly; the remaining physical and hardware scenarios are not marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |
 
@@ -378,13 +378,18 @@ Added on `sidenote-rail-position-claude` from `388bf88`.
 | The reorder arithmetic lands a tab on the row the drag chose | `testTheMoveOffsetLandsTheTabOnTheRowTheDragChose` replays all 25 from/to pairs through `Array.move(fromOffsets:toOffset:)` |
 | The `VStack` layout still sums to the window height | `testTheTabStackLaysOutToExactlyTheWindowHeight`, and an offscreen render of `RailView` in a real `KeyablePanel` (3 notes, 32 × 300 pt) produced a document view of exactly 300 pt — `3 × tabPitch`, so the tabs and the card cannot drift apart |
 
-### Not provable here
+### Runtime result and remaining physical checks
 
-- That a physical press-and-drag on a tab moves the window smoothly, that a
-  release without movement still opens the note, and that `Option`-drag reorders.
-  These are AppKit event delivery, not arithmetic. Checklist rows 25, 26, 27
-  and 30.
-- That the placement is still correct after a real relaunch. Row 28.
+An isolated, separately identified build was sent Core Graphics mouse-down,
+mouse-dragged and mouse-up events on a real `KeyablePanel`. This proved the
+AppKit/SwiftUI delivery path: the rail moved, a completed drag did not open a
+note, a click did, an open card followed by the same delta, the normalized value
+was persisted, and a relaunched process returned to the same frame. Checklist
+rows 25-28 record the exact frames and values.
+
+Physical pointer feel, an upward pass, the near-bottom card clamp, a full-height
+overflow rail, and `Option`-drag reordering remain manual checks (rows 25, 27,
+29 and 30). Synthetic input cannot establish how smooth a human drag feels.
 
 ### Deliberate design decisions
 
@@ -420,7 +425,10 @@ Added on `sidenote-rail-position-claude` from `388bf88`.
 
 ### Runtime data safety
 
-No SideNote app was launched and no on-disk note store was opened for this
-change. The only rendering check hosted `RailView` against an **in-memory**
-`NoteStore`. The user's `~/Library/Application Support/SideNote` directory was
-neither read nor written.
+The live check used a temporary build identifier
+`com.sidenote.SideNote.CodexRuntime`, a separate defaults suite, and a fresh
+`/tmp/sidenote-codex-data-*` SwiftData directory seeded with three test notes.
+The user's already-running SideNote process stayed alive throughout, and the
+user's `~/Library/Application Support/SideNote` directory was neither read nor
+written. The test process, defaults domain, and temporary store were removed
+afterward.
