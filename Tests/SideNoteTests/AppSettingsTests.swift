@@ -100,6 +100,63 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(changes, 3)
     }
 
+    /// The callback drives panel geometry, so it must observe the value that
+    /// was just assigned, not the one it replaced.
+    func testOnChangeObservesTheNewNumericValues() {
+        let settings = AppSettings(defaults: defaults)
+        var seen: [Double] = []
+
+        settings.onChange = { seen.append(settings.triggerWidth) }
+        settings.triggerWidth = 11
+        XCTAssertEqual(seen, [11])
+
+        seen = []
+        settings.onChange = { seen.append(settings.panelWidth) }
+        settings.panelWidth = 520
+        XCTAssertEqual(seen, [520])
+
+        seen = []
+        settings.onChange = { seen.append(settings.revealDelayMilliseconds) }
+        settings.revealDelayMilliseconds = 260
+        XCTAssertEqual(seen, [260])
+
+        seen = []
+        settings.onChange = { seen.append(settings.hideDelayMilliseconds) }
+        settings.hideDelayMilliseconds = 750
+        XCTAssertEqual(seen, [750])
+    }
+
+    func testOnChangeObservesTheClampedValueNotTheRawAssignment() {
+        let settings = AppSettings(defaults: defaults)
+        var seen: [Double] = []
+        settings.onChange = { seen.append(settings.panelWidth) }
+        settings.panelWidth = 10_000
+        XCTAssertEqual(seen, [600], "the callback must see the clamped value that was stored")
+    }
+
+    func testOnChangeObservesTheNewSideAndLaunchAtLogin() {
+        let settings = AppSettings(defaults: defaults)
+        var sides: [PanelSide] = []
+        settings.onChange = { sides.append(settings.side) }
+        settings.side = .left
+        XCTAssertEqual(sides, [.left])
+
+        var flags: [Bool] = []
+        settings.onChange = { flags.append(settings.launchAtLogin) }
+        settings.launchAtLogin = true
+        XCTAssertEqual(flags, [true])
+    }
+
+    func testOnChangeObservesAValueAlreadyPersisted() {
+        let settings = AppSettings(defaults: defaults)
+        var persisted: [Double] = []
+        settings.onChange = { [defaults] in
+            persisted.append(defaults!.double(forKey: AppSettings.Key.panelWidth))
+        }
+        settings.panelWidth = 420
+        XCTAssertEqual(persisted, [420], "the write must land before the notification")
+    }
+
     func testSideOppositeMirrors() {
         XCTAssertEqual(PanelSide.left.opposite, .right)
         XCTAssertEqual(PanelSide.right.opposite, .left)

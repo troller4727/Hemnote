@@ -59,22 +59,30 @@ public final class AppSettings {
 
     public var triggerWidth: Double {
         get { triggerWidthStorage }
-        set { triggerWidthStorage = store(newValue, Key.triggerWidth, Self.triggerWidthRange) }
+        set {
+            persist(newValue, Key.triggerWidth, Self.triggerWidthRange) { triggerWidthStorage = $0 }
+        }
     }
 
     public var revealDelayMilliseconds: Double {
         get { revealDelayStorage }
-        set { revealDelayStorage = store(newValue, Key.revealDelay, Self.revealDelayRange) }
+        set {
+            persist(newValue, Key.revealDelay, Self.revealDelayRange) { revealDelayStorage = $0 }
+        }
     }
 
     public var hideDelayMilliseconds: Double {
         get { hideDelayStorage }
-        set { hideDelayStorage = store(newValue, Key.hideDelay, Self.hideDelayRange) }
+        set {
+            persist(newValue, Key.hideDelay, Self.hideDelayRange) { hideDelayStorage = $0 }
+        }
     }
 
     public var panelWidth: Double {
         get { panelWidthStorage }
-        set { panelWidthStorage = store(newValue, Key.panelWidth, Self.panelWidthRange) }
+        set {
+            persist(newValue, Key.panelWidth, Self.panelWidthRange) { panelWidthStorage = $0 }
+        }
     }
 
     public var launchAtLogin: Bool {
@@ -88,11 +96,17 @@ public final class AppSettings {
     public var revealDelay: TimeInterval { revealDelayMilliseconds / 1000 }
     public var hideDelay: TimeInterval { hideDelayMilliseconds / 1000 }
 
-    /// Clamps, persists, notifies, and hands back the value to store.
-    private func store(_ value: Double, _ key: String, _ range: ClosedRange<Double>) -> Double {
+    /// Clamp, assign, persist, then notify — in that order, so an `onChange`
+    /// observer that reads back the setting sees the new clamped value.
+    private func persist(
+        _ value: Double,
+        _ key: String,
+        _ range: ClosedRange<Double>,
+        into assign: (Double) -> Void
+    ) {
         let clamped = Self.clamp(value, range)
+        assign(clamped)
         write(key, clamped)
-        return clamped
     }
 
     private func write(_ key: String, _ value: Any) {
