@@ -32,6 +32,9 @@ struct PanelRootView: View {
         if let note = controller.selectedNote {
             NoteEditorView(controller: controller, note: note)
                 .frame(width: CGFloat(controller.settings.panelWidth))
+                // A fresh identity per note so focus is re-established when the
+                // user switches tabs, not just on the first open.
+                .id(note.id)
                 .transition(.opacity)
         }
     }

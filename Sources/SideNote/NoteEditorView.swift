@@ -33,7 +33,9 @@ struct NoteEditorView: View {
             Divider()
             toolbar
         }
-        .onAppear { bodyFocused = true }
+        // Runs after the view is installed, so focus lands once the panel has
+        // been presented and made key - typing works straight after a tab click.
+        .task(id: note.id) { bodyFocused = true }
         .confirmationDialog(
             "이 노트를 삭제할까요?",
             isPresented: $isConfirmingDelete,
