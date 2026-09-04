@@ -35,6 +35,8 @@ final class NoteEditorFocusTests: XCTestCase {
 
         controller.select(first)
         let opened = try XCTUnwrap(bodyTextView(in: panel, showing: "alpha"), "the editor never rendered")
+        XCTAssertGreaterThan(opened.bounds.width, 0, "the live editor must occupy visible horizontal space")
+        XCTAssertGreaterThan(opened.bounds.height, 0, "the live editor must occupy visible vertical space")
 
         controller.select(second)
         let switched = try XCTUnwrap(bodyTextView(in: panel, showing: "beta"), "the editor never followed the tab")

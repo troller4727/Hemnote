@@ -1,8 +1,8 @@
 import Foundation
 
 /// The Markdown syntax the note footer can insert. Markdown source only: there
-/// is no rich text, so every control here writes characters the preview already
-/// understands.
+/// is no rich text, so every control here writes characters the live styler
+/// already understands.
 public enum MarkdownInsertion: String, CaseIterable, Identifiable, Sendable {
     case heading
     case bold

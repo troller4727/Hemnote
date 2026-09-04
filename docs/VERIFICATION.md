@@ -34,7 +34,7 @@ All commands run from a clean checkout of this worktree.
 | One window per tab for zero/one/many notes, the default layout's top anchor, and the spread that replaced the scrolling cap | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testATabWindowIsExactlyOneTab`, `testTheDefaultLayoutIsTheOldStackedRail`, `testMoreNotesThanFitSpreadInsteadOfPilingUp`, `testEveryDefaultTabStaysInsideTheUsableBox`, `testPeekingMirrorsAcrossSides` |
 | The pure UTF-16 source-to-style-span model, its ordering, precedence, malformed input, and Unicode/CRLF offsets | `MarkdownStyleTests` | 57 |
 | The live text view: attributes land, style is removed again, selection/caret/undo/typing attributes survive, composition is skipped, and a box toggles once | `LiveMarkdownTextViewTests` | 21 |
-| The body editor survives a tab switch instead of being rebuilt | `NoteEditorFocusTests` | 1 |
+| The body editor survives a tab switch instead of being rebuilt, and occupies a nonzero visible area | `NoteEditorFocusTests` | 1 |
 | Switching side while peeking and while a note is open | `PanelStateMachineTests` | `testSwitchingSideWhilePeeking…`, `…WhileANoteIsOpen…`, `…WhilePinned…`, `…WhileHidden…` |
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
@@ -749,10 +749,14 @@ The screenshot that prompted this showed the separate rendered preview, where
 only a checkbox could be changed; the complaint was that Markdown made the note
 uneditable. The fix is not a better preview, it is no preview.
 
-Claude did not launch the app on this branch. Everything below marked
-**runtime-only** is unrun here and stated as such; it is not implied by the
-automated pass. No app was started, no `defaults` domain was written, and
-`~/Library/Application Support/SideNote` was never opened.
+Claude did not launch the app on its implementation branch. Codex then ran an
+independent UI pass from a temporary copy with bundle id
+`com.sidenote.SideNote.CodexLiveRuntime.Sept04`, a dedicated defaults suite, and
+an in-memory SwiftData store. The installed app, the standard defaults domain,
+and `~/Library/Application Support/SideNote` were not used by that pass. The
+temporary process was stopped, its dedicated defaults domain was deleted, and
+the source/build folders were moved recoverably to
+`~/.Trash/SideNote-live-runtime-20260904-1558-{source,derived}`.
 
 ### What actually changed
 
@@ -856,19 +860,16 @@ automated pass. No app was started, no `defaults` domain was written, and
 
 ### Manual acceptance checklist — new rows
 
-All **runtime-only**: none was executed, because the app was not launched on this
-branch.
-
 | # | Check | Status | How to verify |
 | --- | --- | --- | --- |
-| 48 | The body is editable and styled at the same time | **Not run — new** | Open a note, type `# 제목`, then keep typing on the next line. The heading grows and dims its `#` while the caret keeps moving; nothing becomes read-only. |
-| 49 | Every construct reads clearly | **Not run — new** | Paste a note containing a heading, `**bold**`, `*italic*`, `` `code` ``, `[label](url)`, `- item`, `1. item`, `- [ ] task`, `> quote`, a fenced block, and `---`. Each must be visually distinct, with its markers dimmed rather than hidden. |
+| 48 | The body is editable and styled at the same time | **Passed by Codex** | The already-styled body was the focused AX text area. Typing `## 즉시 편집됨` appended the source, and the captured frame immediately showed a larger heading with dimmed hashes while the caret remained in the same editor. |
+| 49 | Every construct reads clearly | **Passed by Codex** | The isolated live card visibly distinguished a heading, `**bold**`, `*italic*`, `` `code` ``, `[label](url)`, `- item`, `1. item`, `- [ ] task`, `> quote`, a fenced block, and `---`. Syntax remained visible and dimmed. |
 | 50 | The caret lands where it looks like it lands | **Not run — new** | Click in the middle of a heading and in the middle of a `**bold**` word. The caret must sit between the characters you clicked between, and ⌫ must delete that character. |
-| 51 | Clicking a `[ ]` toggles only that item, at once | **Not run — new** | With two identically worded items, click the first box. Only it flips; the caret does not move into the line. |
+| 51 | Clicking a `[ ]` toggles only that item, at once | **Passed by Codex** | A real coordinate click on the first marker changed only its source from `[ ]` to `[x]`; the second item stayed `[ ]`, and the AX text area remained focused. |
 | 52 | Clicking the item's *words* does not toggle | **Not run — new** | Click and drag across a task item's text. The caret/selection moves; the box does not change. Same for a click past the end of the line. |
 | 53 | The marker can be edited with the keyboard | **Not run — new** | Arrow into a `[ ]`, select the space, type `x`. The item reads checked and is styled as such. |
-| 54 | ⌘Z undoes a tick and a typed edit alike | **Not run — new** | Tick a box, type a word, then ⌘Z twice. The word goes, then the tick. Styling never consumes an undo step. |
-| 55 | Korean input composes normally | **Not run — new** | Type `# 안녕하세요` with the 2-set Hangul input source. Composition must not be interrupted mid-syllable, and the committed text must pick up the heading style. |
+| 54 | ⌘Z undoes a tick and a typed edit alike | **Passed by Codex** | After ticking the first box and typing ` 계속 수정`, two real ⌘Z actions removed the typed suffix and then restored `[x]` to `[ ]`; the earlier live heading remained, so styling consumed no undo step. |
+| 55 | Korean input composes normally | **Partly passed by Codex** | Committed Korean text was entered and restyled successfully through the focused AX text area. A physical 2-set Hangul composition was not driven; its marked-text preservation remains covered by `testRestylingIsSkippedWhileAnInputMethodIsComposing`. |
 | 56 | The footer controls work at every moment | **Not run — new** | With a selection, press each footer button. Each inserts source, keeps the caret/selection where `MarkdownEditingTests` says it should be, and the result restyles immediately. No button is ever disabled. |
-| 57 | A tab click still accepts typing immediately | **Not run — new** | Click a tab and type without clicking again. The characters land in that note's body. Switch tabs and repeat. |
+| 57 | A tab click still accepts typing immediately | **Partly passed by Codex** | The card opened with `note-body-editor` already focused and accepted typing without an extra body click. Switching between two tabs remains a physical runtime check; reuse across the switch is covered by `NoteEditorFocusTests`. |
 | 58 | A pasted Windows note is not skewed | **Not run — new** | Paste text with CRLF line endings containing task items. Boxes must sit on their own items and toggle the right one. |

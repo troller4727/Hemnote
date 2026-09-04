@@ -5,10 +5,12 @@
 Read `docs/MVP_SPEC.md` before changing product behavior. Do not expand the MVP
 with cloud sync, accounts, AI features, rich text, images, or analytics.
 
-Markdown is in scope: the note body is Markdown source and the editor offers a
-read-only preview. Parse and render it locally with Foundation and SwiftUI - no
-package dependency, no network, and no data migration. Keep the block parser
-pure so it stays unit-testable.
+Markdown is in scope: the note body stays verbatim Markdown source in one
+always-editable `NSTextView`, with transient attributes styling that source in
+place. Parse it locally with Foundation - no package dependency, no network,
+no persisted rich text, and no data migration. Keep the UTF-16 span parser pure
+so it stays unit-testable and never hide or replace syntax characters in a way
+that breaks caret-to-source offsets.
 
 ## Implementation ownership
 
