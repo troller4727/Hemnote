@@ -59,6 +59,34 @@ rather than closing it.
 - `Escape` hides an unpinned panel. Clicking outside hides it after the same
   delay. Editing must never close the panel unexpectedly.
 
+### Resizing the card
+
+The open card carries a resize grip at its lower **inward** corner - bottom-left
+on the right edge, bottom-right on the left - and dragging it resizes that note's
+card.
+
+- The card is anchored on two sides: its outer edge to the physical screen edge,
+  its top to the selected tab. Only the inward and lower edges move, so the
+  card/tab relationship the spec already requires is preserved at every size.
+- Dragging inward widens and dragging down heightens, mirrored with the panel
+  side. The drag is measured against `NSEvent.mouseLocation`, because the card
+  resizes under the pointer and a view-space translation would collapse toward
+  zero - the same reason a tab drag does.
+- The size is clamped to the existing card width and height ranges, and then to
+  what the display can hold: the room beside the tab column and the usable
+  vertical box. A display too small for the smallest allowed card yields what
+  fits rather than an inverted range.
+- The live card follows the pointer directly, without the reveal slide's queued
+  animation. The value is written to settings once, at drag end.
+- The size belongs to the **note**, not to the app: selecting another tab shows
+  that note's own size, and deleting a note forgets its size along with its tab
+  placement.
+- The grip is a real accessibility element with a label, the current size as its
+  value, and increment/decrement actions, so the card can be resized without a
+  pointer.
+- The grip is inside the existing card window. No window is added and none grows,
+  so the compact separate-window click-through is unchanged.
+
 ### Vertical placement of each tab
 
 Tabs do not have to live in one stack at the top of the edge. **Each tab carries
@@ -191,13 +219,34 @@ data migration: every existing plain-text note is already valid Markdown.
 - Opening or switching notes always returns to `편집`, so a tab click still
   accepts typing immediately.
 - `미리보기` renders the source locally and is selectable and scrollable. It
-  never writes back.
+  writes back in exactly one case: a task item's checkbox.
 - Preview supports headings, paragraphs, bold, italic, links, unordered and
   ordered lists, block quotes, inline code, fenced code blocks, and horizontal
   rules.
 - Block structure is parsed by a pure, deterministic local parser
   (`MarkdownParser`); inline spans come from Foundation's
   `AttributedString(markdown:)`. No package dependency and no network.
+
+#### Interactive checklists in the preview
+
+An unordered-list item written as a GFM task item - `- [ ] text` or
+`- [x] text`, with any of the three list markers - renders in `미리보기` as a
+real checkbox, and clicking it toggles that item at once.
+
+- Only the box is a control. The item's text stays selectable like the rest of
+  the preview, and an ordinary bullet, an ordered-list item, and every other
+  block stay entirely noninteractive.
+- A toggle rewrites **one character**: the one between the brackets. Indentation,
+  the list marker, the spacing, and the item's own text come back byte for byte,
+  and `Note.body` remains the single source of truth - there is no rendered copy
+  and nothing to migrate.
+- The parser records each checkbox by its **character offset in the source**, not
+  by its text or its ordinal, so two items reading the same words toggle
+  independently.
+- The write goes through the same autosave as typing. A stale offset - a body
+  edited since the preview was rendered - is refused rather than applied, so a
+  late click can never rewrite an unrelated character.
+- `[x]` and `[X]` both read as checked; a toggle writes lowercase `[x]`.
 
 #### Markdown insertion controls
 
@@ -224,8 +273,9 @@ data model should not prevent adding them later.
 - Run as a menu-bar utility without a normal Dock icon by default.
 - Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
 - Settings: display side, trigger width, reveal delay, hide delay, card width,
-  card height, and `로그인 시 실행`. Per-tab vertical placements are persisted
-  too, but they are set by dragging a tab, not from the settings form.
+  card height, and `로그인 시 실행`. Per-tab vertical placements and per-note card
+  sizes are persisted too, but they are set by dragging a tab or the card's
+  resize grip, not from the settings form.
 - Default side: right.
 - Default card width: 285 points; user range: 280...600.
 - Default card height: 300 points; user range: 200...700. A defaults domain
@@ -233,6 +283,12 @@ data model should not prevent adding them later.
   migrated.
 - Default tab position: 0 (top); stored range 0...1. The legacy `railPosition`
   key is still read as the fallback layout's anchor and is no longer written.
+- Per-note card sizes live under `cardWidths` and `cardHeights`, keyed by note
+  id and validated entry by entry against the same width and height ranges. A
+  note with no entry - which is every note in a defaults domain written before
+  those keys existed - falls back to the global `panelWidth` and `cardHeight`,
+  so it opens at exactly the size it always did. Nothing is migrated and the
+  SwiftData schema is unchanged.
 - Register launch-at-login with `SMAppService.mainApp` only after the user enables
   the setting.
 
@@ -277,6 +333,7 @@ data model should not prevent adding them later.
 - `PanelCoordinator`: AppKit lifecycle and animation for the per-tab panels and
   the card panel only.
 - `MarkdownEditing`: pure Markdown source insertions and their caret rules.
+- `MarkdownChecklist`: the pure one-character checkbox toggle.
 - `NoteStore`: SwiftData CRUD and ordering.
 - `MarkdownParser`: pure Markdown block parsing for the preview.
 - SwiftUI views: tabs, editor, preview, menu, and settings; no global event logic.
@@ -311,6 +368,18 @@ Automated tests must cover:
   screen, on both edges, for zero, one, and many notes
 - the pure Markdown insertion transformations and their caret rules
 - Markdown block parsing and the "notes open in `편집`" rule
+- task-item parsing: both states, every list marker, an empty item, text that
+  only looks like a box, an ordered item that is never one, and the marker
+  offsets under indentation, multibyte text, and CRLF
+- the checkbox toggle: that it flips one character and leaves the rest of the
+  source identical, that it is its own inverse, that two identical items toggle
+  independently, and that a stale or junk offset writes nothing
+- the resize arithmetic on both edges: direction, mirroring, clamping to the
+  settings ranges and to the display, a non-finite drag distance, and that a
+  resized card keeps its screen edge, its tab alignment, and the usable frame
+- per-note card size persistence, the global fallback for a note that was never
+  resized, an absent key, a broken entry, one write per drop, and forgetting a
+  deleted note's size
 - switching side while peeking and while a note is open
 - reveal/hide delay cancellation and pinned behavior
 - exactly one selected note
@@ -353,7 +422,13 @@ Manual acceptance checklist:
 - An open card is compact, aligned to its tab, and clicks above and below it
   reach the app underneath.
 - With no notes edge hover shows nothing at all.
-- `미리보기` renders the note and leaves the stored source unchanged.
+- `미리보기` renders the note and leaves the stored source unchanged, apart from
+  a checkbox click, which flips only that item.
+- Clicking a checkbox in `미리보기` toggles it at once; two identically worded
+  items toggle independently; selecting the item's text toggles nothing.
+- Dragging the card's corner grip resizes it smoothly, keeps it on its edge and
+  its tab, and the size survives a relaunch.
+- Each note remembers its own card size: switching tabs switches the size.
 
 ## Definition of done
 

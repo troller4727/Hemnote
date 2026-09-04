@@ -33,10 +33,14 @@ public struct NoteEditorModeState: Equatable, Sendable {
     }
 }
 
-/// Read-only render of a note's Markdown source. Never writes back: the stored
-/// body is the source of truth and the preview only reads it.
+/// Render of a note's Markdown source. Read-only with one deliberate exception:
+/// a task item's checkbox is a real control, and clicking it reports the source
+/// offset of the marker to flip. Nothing else here writes back, and an ordinary
+/// bullet stays as noninteractive as a paragraph.
 struct NotePreviewView: View {
     let source: String
+    /// Called with the source offset of the checkbox marker the user clicked.
+    var onToggleCheckbox: (Int) -> Void = { _ in }
 
     var body: some View {
         ScrollView {
@@ -68,7 +72,11 @@ struct NotePreviewView: View {
         case .unorderedList(let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    listRow(marker: "•", text: item)
+                    if let checkbox = item.checkbox {
+                        checklistRow(item.text, checkbox)
+                    } else {
+                        listRow(marker: "•", text: item.text)
+                    }
                 }
             }
 
@@ -99,6 +107,34 @@ struct NotePreviewView: View {
 
         case .rule:
             Divider()
+        }
+    }
+
+    /// A task item: a real checkbox button plus the item's own text, which stays
+    /// selectable like the rest of the preview. Only the box is the control, so
+    /// selecting the words never toggles anything.
+    private func checklistRow(_ text: String, _ checkbox: MarkdownCheckbox) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Button {
+                onToggleCheckbox(checkbox.markerOffset)
+            } label: {
+                Image(systemName: checkbox.isChecked ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 13))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("note-preview-checkbox-\(checkbox.markerOffset)")
+            .accessibilityLabel(text.isEmpty ? "체크리스트 항목" : text)
+            .accessibilityValue(checkbox.isChecked ? "완료" : "미완료")
+            .accessibilityAddTraits(checkbox.isChecked ? [.isButton, .isSelected] : [.isButton])
+
+            Text(Self.inline(text))
+                .font(.system(size: 13))
+                .strikethrough(checkbox.isChecked)
+                // Dimmed by opacity, not by `.secondary`: the card sets the ink
+                // colour for the whole preview and a done item must keep it.
+                .opacity(checkbox.isChecked ? 0.55 : 1)
         }
     }
 

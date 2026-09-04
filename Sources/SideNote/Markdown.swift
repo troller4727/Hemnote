@@ -8,11 +8,47 @@ import Foundation
 public enum MarkdownBlock: Equatable, Sendable {
     case heading(level: Int, text: String)
     case paragraph(String)
-    case unorderedList([String])
+    case unorderedList([MarkdownListItem])
     case orderedList(start: Int, items: [String])
     case quote([String])
     case codeBlock(language: String?, code: String)
     case rule
+}
+
+/// One item of an unordered list. An ordinary bullet carries only its text; a
+/// GFM task item (`- [ ] buy milk`) also carries the state of its checkbox and
+/// where that checkbox lives in the source.
+public struct MarkdownListItem: Equatable, Sendable {
+    public let text: String
+    /// `nil` for an ordinary bullet, which stays noninteractive in the preview.
+    public let checkbox: MarkdownCheckbox?
+
+    public init(text: String, checkbox: MarkdownCheckbox? = nil) {
+        self.text = text
+        self.checkbox = checkbox
+    }
+
+    /// An ordinary bullet.
+    public static func plain(_ text: String) -> MarkdownListItem {
+        MarkdownListItem(text: text)
+    }
+}
+
+/// A task item's checkbox: its state, and the offset of the one source
+/// character a toggle rewrites.
+///
+/// The offset - not the item's text or its ordinal - is what identifies the
+/// marker, so two items reading `- [ ] call back` toggle independently.
+public struct MarkdownCheckbox: Equatable, Sendable {
+    public let isChecked: Bool
+    /// Character offset, from the start of the source, of the single character
+    /// between the brackets.
+    public let markerOffset: Int
+
+    public init(isChecked: Bool, markerOffset: Int) {
+        self.isChecked = isChecked
+        self.markerOffset = markerOffset
+    }
 }
 
 /// Line-based Markdown block parser. Pure and deterministic: same string in,
@@ -25,7 +61,7 @@ public enum MarkdownBlock: Equatable, Sendable {
 public enum MarkdownParser {
     public static func parse(_ source: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
-        let lines = source.components(separatedBy: .newlines)
+        let (lines, starts) = splitLines(source)
         var index = 0
 
         while index < lines.count {
@@ -70,9 +106,11 @@ public enum MarkdownParser {
                 continue
             }
 
-            if unorderedItem(line) != nil {
-                var items: [String] = []
-                while index < lines.count, let item = unorderedItem(lines[index]), !isRule(lines[index]) {
+            if unorderedItem(line, lineStart: starts[index]) != nil {
+                var items: [MarkdownListItem] = []
+                while index < lines.count,
+                      let item = unorderedItem(lines[index], lineStart: starts[index]),
+                      !isRule(lines[index]) {
                     items.append(item)
                     index += 1
                 }
@@ -112,8 +150,43 @@ public enum MarkdownParser {
             && !isRule(line)
             && heading(line) == nil
             && quoteContent(line) == nil
-            && unorderedItem(line) == nil
+            && unorderedItem(line, lineStart: 0) == nil
             && orderedItem(line) == nil
+    }
+
+    /// Every line of `source` with the character offset it begins at, so a task
+    /// item can record exactly where its checkbox lives.
+    ///
+    /// Splits on `Character.isNewline` rather than on `CharacterSet.newlines`,
+    /// which would count the two halves of a CRLF as two separate breaks and
+    /// leave the offsets - and a pasted Windows note's paragraphs - wrong. Swift
+    /// already treats `\r\n` as one `Character`, and every offset here is a
+    /// character offset, so the pair costs exactly one either way.
+    static func splitLines(_ source: String) -> (text: [String], start: [Int]) {
+        var texts: [String] = []
+        var starts: [Int] = []
+        var lineStart = source.startIndex
+        var lineStartOffset = 0
+        var cursor = source.startIndex
+        var offset = 0
+
+        while cursor < source.endIndex {
+            guard source[cursor].isNewline else {
+                cursor = source.index(after: cursor)
+                offset += 1
+                continue
+            }
+            texts.append(String(source[lineStart..<cursor]))
+            starts.append(lineStartOffset)
+            cursor = source.index(after: cursor)
+            offset += 1
+            lineStart = cursor
+            lineStartOffset = offset
+        }
+
+        texts.append(String(source[lineStart...]))
+        starts.append(lineStartOffset)
+        return (texts, starts)
     }
 
     /// Up to three leading spaces keep a line at block level, as in CommonMark.
@@ -163,12 +236,53 @@ public enum MarkdownParser {
         return rest.hasPrefix(" ") ? String(rest.dropFirst()) : String(rest)
     }
 
-    private static func unorderedItem(_ line: String) -> String? {
+    /// An unordered-list item, and its checkbox when the item is a GFM task
+    /// item. `lineStart` is the line's own offset in the source, which is what
+    /// turns the checkbox's position in the line into a source offset.
+    private static func unorderedItem(_ line: String, lineStart: Int) -> MarkdownListItem? {
         guard let body = stripIndent(line), let marker = body.first,
               marker == "-" || marker == "*" || marker == "+" else { return nil }
         let rest = body.dropFirst()
         guard let next = rest.first, next == " " || next == "\t" else { return nil }
-        return rest.trimmingCharacters(in: .whitespaces)
+        guard let task = taskMarker(rest) else {
+            return .plain(rest.trimmingCharacters(in: .whitespaces))
+        }
+        // The indent `stripIndent` dropped is plain leading spaces, so the
+        // characters it removed are exactly `line.count - body.count`.
+        let indent = line.count - body.count
+        return MarkdownListItem(
+            text: task.text,
+            checkbox: MarkdownCheckbox(
+                isChecked: task.isChecked,
+                markerOffset: lineStart + indent + 1 + task.offsetInRest
+            )
+        )
+    }
+
+    /// `[ ]`, `[x]`, or `[X]` at the head of a list item's content, per GFM.
+    /// `offsetInRest` counts from the start of `rest` - the text just after the
+    /// list marker - to the single character between the brackets.
+    private static func taskMarker(
+        _ rest: Substring
+    ) -> (isChecked: Bool, text: String, offsetInRest: Int)? {
+        let spaces = rest.prefix { $0 == " " || $0 == "\t" }
+        var body = rest.dropFirst(spaces.count)
+        guard body.first == "[" else { return nil }
+        body = body.dropFirst()
+        guard let state = body.first else { return nil }
+        body = body.dropFirst()
+        guard body.first == "]" else { return nil }
+        body = body.dropFirst()
+        // GFM wants whitespace after the box; an empty item ends the line there.
+        guard body.isEmpty || body.first == " " || body.first == "\t" else { return nil }
+        switch state {
+        case MarkdownChecklist.unchecked:
+            return (false, body.trimmingCharacters(in: .whitespaces), spaces.count + 1)
+        case MarkdownChecklist.checked, "X":
+            return (true, body.trimmingCharacters(in: .whitespaces), spaces.count + 1)
+        default:
+            return nil
+        }
     }
 
     private static func orderedItem(_ line: String) -> (number: Int, text: String)? {
@@ -193,5 +307,39 @@ extension MarkdownBlock {
 
     public static func identified(_ blocks: [MarkdownBlock]) -> [Identified] {
         blocks.enumerated().map { Identified(id: $0.offset, block: $0.element) }
+    }
+}
+
+/// Toggling a task item's checkbox in the Markdown source.
+///
+/// A toggle rewrites exactly one character - the one between the brackets - so
+/// every other byte of the note, including its indentation, its list marker,
+/// and any duplicate wording, comes back unchanged.
+public enum MarkdownChecklist {
+    public static let unchecked: Character = " "
+    public static let checked: Character = "x"
+
+    /// `source` with the checkbox at `markerOffset` flipped, or `nil` when that
+    /// offset no longer sits between a `[` and a `]`.
+    ///
+    /// The guard matters: a preview renders from a parse of the body, and the
+    /// body can change underneath it. Refusing a stale offset is what keeps a
+    /// late click from rewriting an unrelated character.
+    public static func toggled(_ source: String, at markerOffset: Int) -> String? {
+        guard markerOffset > 0, markerOffset + 1 < source.count else { return nil }
+        let marker = source.index(source.startIndex, offsetBy: markerOffset)
+        guard source[source.index(before: marker)] == "[",
+              source[source.index(after: marker)] == "]" else { return nil }
+
+        let replacement: Character
+        switch source[marker] {
+        case unchecked: replacement = checked
+        case checked, "X": replacement = unchecked
+        default: return nil
+        }
+
+        var updated = source
+        updated.replaceSubrange(marker...marker, with: String(replacement))
+        return updated
     }
 }

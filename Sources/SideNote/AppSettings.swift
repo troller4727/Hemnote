@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -16,6 +17,8 @@ public final class AppSettings {
         public static let cardHeight = "cardHeight"
         public static let railPosition = "railPosition"
         public static let tabPositions = "tabPositions"
+        public static let cardWidths = "cardWidths"
+        public static let cardHeights = "cardHeights"
         public static let launchAtLogin = "launchAtLogin"
     }
 
@@ -55,6 +58,11 @@ public final class AppSettings {
     /// Note UUID string to normalized vertical placement. Absent entries mean
     /// "never dragged", which resolves to the deterministic default layout.
     private var tabPositionsStorage: [String: Double]
+    /// Note UUID string to that note's own card width and height. Absent
+    /// entries mean "never resized", which falls back to the global card size
+    /// below - which is what every note written before these keys existed does.
+    private var cardWidthsStorage: [String: Double]
+    private var cardHeightsStorage: [String: Double]
     private var launchAtLoginStorage: Bool
 
     public init(defaults: UserDefaults = .standard) {
@@ -66,7 +74,9 @@ public final class AppSettings {
         panelWidthStorage = Self.read(defaults, Key.panelWidth, Self.defaultPanelWidth, Self.panelWidthRange)
         cardHeightStorage = Self.read(defaults, Key.cardHeight, Self.defaultCardHeight, Self.cardHeightRange)
         railPositionStorage = Self.read(defaults, Key.railPosition, Self.defaultRailPosition, Self.positionRange)
-        tabPositionsStorage = Self.readTabPositions(defaults)
+        tabPositionsStorage = Self.readNumbers(defaults, Key.tabPositions, Self.positionRange)
+        cardWidthsStorage = Self.readNumbers(defaults, Key.cardWidths, Self.panelWidthRange)
+        cardHeightsStorage = Self.readNumbers(defaults, Key.cardHeights, Self.cardHeightRange)
         launchAtLoginStorage = defaults.bool(forKey: Key.launchAtLogin)
     }
 
@@ -147,6 +157,37 @@ public final class AppSettings {
         write(Key.tabPositions, updated)
     }
 
+    /// The card size to show `id` at: its own, if it has ever been resized, and
+    /// otherwise the global setting. A note stored before per-note sizes existed
+    /// therefore opens at exactly the size it always did.
+    public func cardSize(for id: UUID) -> CGSize {
+        CGSize(
+            width: cardWidthsStorage[id.uuidString] ?? panelWidthStorage,
+            height: cardHeightsStorage[id.uuidString] ?? cardHeightStorage
+        )
+    }
+
+    /// Records the size a note's card was resized to, or forgets a deleted
+    /// note's size so the dictionaries never outlive their notes. Both
+    /// dimensions move together, and observers are notified once.
+    public func setCardSize(_ size: CGSize?, for id: UUID) {
+        var widths = cardWidthsStorage
+        var heights = cardHeightsStorage
+        if let size {
+            widths[id.uuidString] = Self.clamp(size.width, Self.panelWidthRange)
+            heights[id.uuidString] = Self.clamp(size.height, Self.cardHeightRange)
+        } else {
+            widths.removeValue(forKey: id.uuidString)
+            heights.removeValue(forKey: id.uuidString)
+        }
+        guard widths != cardWidthsStorage || heights != cardHeightsStorage else { return }
+        cardWidthsStorage = widths
+        cardHeightsStorage = heights
+        defaults.set(widths, forKey: Key.cardWidths)
+        defaults.set(heights, forKey: Key.cardHeights)
+        onChange?()
+    }
+
     public var launchAtLogin: Bool {
         get { launchAtLoginStorage }
         set {
@@ -187,15 +228,22 @@ public final class AppSettings {
         return side
     }
 
-    /// Entries are validated one by one: a hand-edited domain must not be able
-    /// to strand a tab off screen, and one bad entry must not discard the rest.
-    private static func readTabPositions(_ defaults: UserDefaults) -> [String: Double] {
-        guard let raw = defaults.dictionary(forKey: Key.tabPositions) else { return [:] }
+    /// A note-id-keyed dictionary of numbers, validated one entry at a time: a
+    /// hand-edited domain must not be able to strand a tab off screen or open a
+    /// card larger than the settings allow, and one bad entry must not discard
+    /// the rest. An absent key - every domain written before it existed - reads
+    /// back as an empty set rather than as a failure.
+    private static func readNumbers(
+        _ defaults: UserDefaults,
+        _ key: String,
+        _ range: ClosedRange<Double>
+    ) -> [String: Double] {
+        guard let raw = defaults.dictionary(forKey: key) else { return [:] }
         return raw.reduce(into: [:]) { result, entry in
             guard UUID(uuidString: entry.key) != nil,
                   let number = entry.value as? NSNumber,
                   number.doubleValue.isFinite else { return }
-            result[entry.key] = clamp(number.doubleValue, positionRange)
+            result[entry.key] = clamp(number.doubleValue, range)
         }
     }
 

@@ -252,6 +252,57 @@ public struct PanelGeometry: Equatable, Sendable {
         min(max(cardHeight, 1), max(available.height, 1))
     }
 
+    /// The size a resize drag lands on.
+    ///
+    /// `delta` is measured in **screen** points from where the grip was pressed:
+    /// `width` grows rightward and `height` grows upward, as `NSEvent.mouseLocation`
+    /// reports them. The card window moves and resizes under the pointer, so a
+    /// view-space `DragGesture.translation` would collapse back toward zero -
+    /// the same reason a tab drag measures against the screen.
+    ///
+    /// The grip sits at the card's lower **inward** corner, which mirrors: on
+    /// the right edge that is the bottom-left corner and dragging left widens
+    /// the card; on the left edge it is the bottom-right and dragging right
+    /// does. Dragging down heightens it on both. The result is clamped to the
+    /// settings ranges and then to what this display can actually hold, so a
+    /// drag can never push the card past the screen.
+    public func resizedCard(
+        from start: CGSize,
+        byScreenDelta delta: CGSize,
+        widthRange: ClosedRange<CGFloat>,
+        heightRange: ClosedRange<CGFloat>
+    ) -> CGSize {
+        let limits = cardLimits(widthRange: widthRange, heightRange: heightRange)
+        let wider = side == .left ? delta.width : -delta.width
+        return CGSize(
+            width: Self.clampSize(start.width + wider, limits.width),
+            height: Self.clampSize(start.height - delta.height, limits.height)
+        )
+    }
+
+    /// The card sizes this display can hold: the settings ranges, further capped
+    /// by the room left beside the tab column and inside the usable box. On a
+    /// display too small even for the smallest allowed card the range collapses
+    /// to what fits rather than inverting.
+    public func cardLimits(
+        widthRange: ClosedRange<CGFloat>,
+        heightRange: ClosedRange<CGFloat>
+    ) -> (width: ClosedRange<CGFloat>, height: ClosedRange<CGFloat>) {
+        let widest = max(1, min(widthRange.upperBound, displayFrame.width - railWidth))
+        let tallest = max(1, min(heightRange.upperBound, available.height))
+        return (
+            width: min(widthRange.lowerBound, widest)...widest,
+            height: min(heightRange.lowerBound, tallest)...tallest
+        )
+    }
+
+    /// A non-finite drag distance must not reach a window frame; it keeps the
+    /// size the drag started from instead of producing an invalid one.
+    private static func clampSize(_ value: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {
+        guard value.isFinite else { return range.lowerBound }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+
     /// The compact card for the tab at `tabPosition`: top-aligned with that tab,
     /// pushed back up when the tab sits too low for a whole card to fit below
     /// it, and never leaving the usable box on either end.

@@ -4,7 +4,9 @@ Environment: macOS 26.6.2 (25G83), Xcode 26.6 (17F113), Swift 6.3.3,
 XcodeGen 2.46.0. Branch `macos-hover-notes`, then
 `sidenote-rail-position-claude` for the draggable rail placement, then
 `sidenote-independent-tabs-claude` for independent per-tab placement, the
-tab-click toggle, and the evenly rounded card.
+tab-click toggle, and the evenly rounded card, then
+`sidenote-checklists-resize-claude` for tickable preview checklists and the
+per-note resizable card.
 
 ## Automated — completed
 
@@ -14,7 +16,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 294 tests, 0 failures (257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | `** TEST SUCCEEDED **` — 343 tests, 0 failures (294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -37,6 +39,10 @@ All commands run from a clean checkout of this worktree.
 | Exactly one selected note | `PanelStateMachineTests` | `testOnlyOneNoteIsEverSelected`, `testHiddenAndPeekingHaveNoSelection` |
 | External-vs-internal multi-display edge classification | `ScreenEdgeResolverTests`, `EdgeMonitorTests` | 17 + 19 |
 | Settings persistence, invalid-value fallback, card-height defaults, and per-tab placements | `AppSettingsTests` | 26 |
+| Per-note card size persistence, the global fallback, and validation | `AppSettingsCardSizeTests` | 9 |
+| Task-item parsing and the one-character checkbox toggle | `MarkdownChecklistTests` | 19 |
+| The card resize arithmetic, its clamps, and the frame it lands on | `CardResizeTests` | 12 |
+| Per-note sizes through the controller, and a deleted note's cleanup | `SideNoteControllerCardSizeTests` | 9 |
 | Existing tab positions remain fixed across create, delete, and reorder | `SideNoteControllerTabPlacementTests` | 3 |
 | Card uses one uniform radius on all four corners | `NoteCardShapeTests` | 1 |
 | Note CRUD and ordering in an in-memory SwiftData container | `NoteStoreTests` | 17 |
@@ -45,14 +51,18 @@ All commands run from a clean checkout of this worktree.
 | The tab-click toggle, from `open` and from `pinned` | `PanelStateMachineTests` | `testClickingATabOpensItsNote`, `testClickingTheOpenTabAgainClosesOnlyTheCard`, `testClickingTheClosedTabAThirdTimeOpensItAgain`, `testClickingAPinnedTabClosesTheCardAndReopensItStillPinned`, `testClickingADifferentTabSwitchesTheOneCardInsteadOfClosingIt`, `testClickingADifferentTabWhilePinnedFollowsThatNotesOwnPin`, `testClickingATabWhilePeekingOpensRatherThanCloses`, `testTheMenuCommandOpensAnAlreadyOpenNoteInsteadOfClosingIt`, `testAClosedCardStillHidesAfterThePointerLeaves` |
 | Rail-position persistence, default, and invalid-value fallback | `AppSettingsTests` | `testRailPositionIsClampedToTheNormalizedRange`, `testAnOutOfRangeStoredRailPositionIsClampedOnRead`, `testAnOlderDefaultsDomainKeepsTheRailAtTheTop`, `testChangingTheRailPositionNotifiesObserversWithTheStoredValue`, `testValuesPersistAcrossInstances` |
 
-Suite totals: `AppSettingsTests` 26, `BodyTextViewBoxTests` 7,
-`ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownEditingTests` 20,
+Suite totals: `AppSettingsTests` 26, `AppSettingsCardSizeTests` 9,
+`BodyTextViewBoxTests` 7, `CardResizeTests` 12,
+`ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownChecklistTests` 19,
+`MarkdownEditingTests` 20,
 `MarkdownParserTests` 24, `MarkdownTextViewCoordinatorTests` 1,
 `NoteEditorFocusTests` 1, `NoteEditorModeTests` 6,
 `NoteCardShapeTests` 1, `NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 23,
 `PanelGeometryTests` 24, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
-`PresentationFenceTests` 5, `SideNoteControllerTabPlacementTests` 3,
-`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 294, up from 257 before independent tab
+`PresentationFenceTests` 5, `SideNoteControllerCardSizeTests` 9,
+`SideNoteControllerTabPlacementTests` 3,
+`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 343, up from 294
+before preview checklists and the resizable card, 257 before independent tab
 placement, 226 before the draggable rail placement, and 173 before the
 compact-card change.
 
@@ -309,7 +319,7 @@ this headless run. Each row lists what to do and what to look for.
 | Criterion | Status |
 | --- | --- |
 | Builds from a clean checkout | Met |
-| Automated tests pass | Met — 257/257 |
+| Automated tests pass | Met — 343/343 |
 | Manual checklist recorded with results | Recorded above; rows 2, 3, 16, 20, 26 and 28 passed, rows 14, 15, 18, 23, 25 and 27 partly passed, and rows 17, 19, 21, 22, 24, 29 and 30 remain unrun. Synthetic-input results are labelled explicitly; the remaining physical and hardware scenarios are not marked passed |
 | No runtime network call | Met |
 | No protected-permission request | Met by static inspection; row 6 confirms on hardware |
@@ -580,3 +590,122 @@ SwiftData directory. It never used the production defaults domain or
 `~/Library/Application Support/SideNote`. After the persistence relaunch, Codex
 stopped only the exact test pid, deleted the isolated defaults domain, and moved
 the temporary store and log to Trash.
+
+## Preview checklists and the per-note resizable card
+
+Added on `sidenote-checklists-resize-claude` from `e0e0ed3`. Two user-visible
+changes: a task item's checkbox in `미리보기` is now a real control, and the open
+card has a corner grip that resizes it, per note.
+
+**This branch has had no runtime pass.** Everything below is either asserted by a
+test or explicitly listed as unrun. The app was not launched, no permission was
+requested, no dependency was added, and the user's real defaults domain and
+SwiftData store were never opened - every test builds its own
+`UserDefaults(suiteName:)` and an in-memory `NoteStore`.
+
+### Proven automatically
+
+| Claim | Evidence |
+| --- | --- |
+| A `- [ ]` / `- [x]` unordered item parses as a task item, in both states and under all three list markers | `MarkdownChecklistTests.testAnUnorderedItemWithABoxIsATaskItem`, `testAnUppercaseBoxAlsoReadsAsChecked`, `testEveryUnorderedMarkerCanCarryABox` |
+| An ordinary bullet, an ordered item, and text that only looks like a box stay noninteractive | `testAnOrdinaryBulletCarriesNoCheckbox`, `testAnOrderedItemIsNeverATaskItem`, `testTextThatOnlyLooksLikeABoxIsNotOne` (`- [z]`, `- []`, `- [ x]`, `- [ ]no`, `- x[ ]`), `testAListMayMixTaskItemsAndPlainBullets` |
+| The empty item the footer's `체크리스트` control writes is still a task item | `testAnEmptyTaskItemIsStillATaskItem` |
+| Every recorded offset really is the character between the brackets, under indentation, multibyte text, and CRLF | `testEveryOffsetPointsAtTheCharacterBetweenTheBrackets`, `testOffsetsSurviveMultibyteTextEarlierInTheNote`, `testCRLFDoesNotSkewTheOffsets`, `testSplitLinesAgreesWithTheOffsetsItReports` |
+| A toggle rewrites exactly one character and leaves the rest of the source identical | `testTogglingFlipsOnlyTheOneMarker`, `testTogglingLeavesEveryOtherCharacterAlone` — asserts the whole string, including the item's indentation, its extra spacing, and its inline markers, and that the length is unchanged |
+| Two identically worded items toggle independently | `testTwoIdenticalItemsToggleIndependently` |
+| A toggle is its own inverse, and the parse follows it | `testTogglingIsItsOwnInverse`, `testTheParsedStateFollowsTheToggle` |
+| A stale or junk offset writes nothing rather than corrupting the note | `testAStaleOrJunkOffsetWritesNothing` (out of range, off either end, plain text at a valid index), `testAnEmptyBoxSlotIsRefusedRatherThanGuessed` |
+| The resize grip's direction, on both edges | `CardResizeTests.testOnTheRightEdgeDraggingInwardWidensTheCard`, `testOnTheLeftEdgeDraggingInwardWidensTheCard`, `testDraggingDownHeightensTheCardOnBothEdges`, `testTheTwoEdgesAreExactMirrorsOfEachOther` (81 delta pairs), `testAStationaryDragChangesNothing` |
+| The size is clamped to the settings ranges and then to the display | `testTheSettingsRangesAreTheOuterLimits`, `testTheScreenCapsTheCardBelowTheSettingsMaximum`, `testADisplayTooSmallForTheMinimumCardCollapsesRatherThanInverts` — the last one exists because an inverted `lower...upper` traps at runtime |
+| A broken drag distance cannot produce an invalid size | `testABrokenDragDistanceCannotProduceAnInvalidSize` (`NaN`, `±∞`) |
+| A resized card keeps its screen edge and its tab alignment, and stays in the usable frame | `testResizingKeepsTheCardOnItsEdgeAndOnItsTab`, `testAResizedCardStillStaysInsideTheUsableFrame` (two screen shapes × both edges × three tab placements) |
+| A note that was never resized opens at the global setting - which is every note written before this change | `AppSettingsCardSizeTests.testANoteThatWasNeverResizedUsesTheGlobalSetting`, `testAnOlderDefaultsDomainHasNoCardSizes`, `SideNoteControllerCardSizeTests.testAnUnresizedNoteOpensAtTheGlobalSize` |
+| A resized note keeps its own size, and only that note | `testAResizedNoteKeepsItsOwnSize`, `testSelectingAnotherNoteSwitchesToItsOwnSize`, `testTheGeometryUsedToPlaceTheCardCarriesTheSelectedNotesSize` |
+| Sizes survive a relaunch and are validated on the way in and out | `testACardSizeSurvivesARelaunch`, `testASizeIsClampedIntoRangeOnTheWayIn`, `testAnOutOfRangeOrBrokenStoredEntryIsRepairedOnRead` (a 5000 pt width, a `NaN` height, and a non-UUID key, without losing the good entry) |
+| A drag writes once, at the end, and shows the new size live in between | `SideNoteControllerCardSizeTests.testADragShowsTheNewSizeLiveAndWritesNothingUntilItEnds`, `AppSettingsCardSizeTests.testStoringASizeNotifiesObserversOnceWithTheStoredValue` |
+| An in-flight resize does not follow the selection to another note | `testALiveSizeDoesNotFollowTheSelectionToAnotherNote` |
+| Deleting a note forgets its size, and only its own | `testDeletingANoteForgetsItsCardSize`, `AppSettingsCardSizeTests.testForgettingASizeForgetsOnlyThatNote`, `testForgettingASizeThatWasNeverStoredWritesNothing` |
+| No SwiftData schema change | `Note` is untouched on this branch; `git diff e0e0ed3 -- Sources/SideNote/Note.swift` is empty, and `NoteStoreTests` (17) still passes unchanged |
+
+### Deliberate design decisions
+
+- **A checkbox is identified by its source offset, not by its text or its
+  ordinal.** Two items reading `- [ ] call back` are indistinguishable by either
+  of those, and the whole point of the feature is that ticking one ticks one. The
+  parser therefore records the character offset of the single character between
+  the brackets, and the toggle rewrites exactly that character.
+- **The toggle refuses a stale offset.** The preview renders from a parse of the
+  body, and the body can change underneath it. `MarkdownChecklist.toggled`
+  returns `nil` unless the offset still sits between a `[` and a `]` holding a
+  space, `x`, or `X`, so a late click writes nothing instead of rewriting an
+  unrelated character.
+- **Only the box is a control.** The item's text stays inside the preview's
+  `textSelection(.enabled)` region, so selecting the words never toggles
+  anything. It also keeps the preview honestly read-only everywhere else.
+- **Lines are split on `Character.isNewline`, not `CharacterSet.newlines`.** The
+  old split counted the two halves of a CRLF as two breaks, which would have put
+  every offset after a pasted Windows line one character out. Swift already
+  treats `\r\n` as a single `Character`, and the offsets are character offsets,
+  so the pair now costs exactly one on both sides of the toggle. This also fixes
+  a pre-existing cosmetic bug where a CRLF note rendered every line as its own
+  paragraph.
+- **Sizes live in `UserDefaults`, not in `Note`.** Adding a field to the model
+  would mean migrating the user's on-disk `SideNote.store`. Two dictionaries
+  keyed by note id - `cardWidths` and `cardHeights` - avoid that entirely, reuse
+  the validated reader `tabPositions` already needed, and let a note with no
+  entry fall back per dimension to the global setting. That fallback is what
+  makes the change invisible to every existing note.
+- **The grip is at the lower inward corner because that is the only free
+  corner.** The card's outer edge is nailed to the physical screen edge and its
+  top is nailed to the selected tab. Putting the grip anywhere else would imply
+  moving an edge the layout does not own.
+- **Screen coordinates, not `DragGesture.translation`.** The card resizes under
+  the pointer and takes the view's coordinate space with it, so the reported
+  translation collapses back toward zero - the same failure `TabDrag` already
+  documents. `CardResizeDrag` measures against `NSEvent.mouseLocation`.
+- **No queued animation during the resize.** `PanelCoordinator.reposition` sets
+  the frame directly, as it already does for a tab drag; `present` would queue a
+  210 ms ease-out per frame.
+- **One write per drop.** `commitCardSize` is the only thing that touches
+  `UserDefaults`, so a drag does not write sixty times a second, and
+  `setCardSize` writes both dimensions and notifies observers once.
+- **The footer is inset on the grip's side.** The grip is an overlay at the
+  card's corner and would otherwise sit on top of the `고정` pill on one edge and
+  the `⋯` menu on the other, eating their clicks. Leaving the corner empty was
+  cheaper and more honest than reordering the footer per side.
+- **No new window.** The grip lives inside the existing card window, so the
+  shrink-wrapped click-through the peek exists to protect is untouched.
+
+### Accessibility identifiers added
+
+- `note-card-resize-grip` — the corner grip, an adjustable element labelled
+  `카드 크기 조절` whose `AXValue` is the current size (`420 × 480`) and whose
+  increment/decrement actions resize the card in 20 pt steps through the same
+  clamped arithmetic as the drag. A runtime check can read a card's size back
+  without measuring window frames.
+- `note-preview-checkbox-<offset>` — one per task item in `미리보기`, labelled
+  with the item's text, valued `완료` / `미완료`, and carrying `.isSelected` when
+  checked. The offset in the identifier is the source offset the click toggles.
+- Every pre-existing identifier is unchanged.
+
+### Manual acceptance checklist — new rows, all unrun
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 31 | A preview checkbox is clickable and ticks at once | **Not run — new** | Write `- [ ] milk` and `- [x] eggs`, switch to `미리보기`, click each box. Each flips immediately, the strikethrough follows, and switching back to `편집` shows `- [x] milk` and `- [ ] eggs`. |
+| 32 | Ticking preserves the source exactly | **Not run — new** | Write an indented, oddly spaced item such as `  *   [ ]   spaced   **out**`. Tick it, return to `편집`, and confirm only the box character changed. |
+| 33 | Two identical items tick independently | **Not run — new** | Write `- [ ] call back` twice. Tick the second; the first must stay unticked. |
+| 34 | Ordinary lists stay noninteractive | **Not run — new** | With `- plain` and `1. [ ] not a task` in the note, confirm neither renders a box or responds to a click. |
+| 35 | Selecting preview text does not tick anything | **Not run — new** | Drag across a checklist item's words in `미리보기`. The text selects; the box does not change. |
+| 36 | Ticking autosaves across a relaunch | **Not run — new** | Tick an item, quit from the menu bar, relaunch, and reopen the note. The tick is still there. |
+| 37 | The corner grip resizes the card smoothly | **Not run — new** | Open a note and drag the hatched corner grip. The card follows the pointer without stepping or lag, and releasing leaves it at that size. |
+| 38 | The grip mirrors with `표시 위치` | **Not run — new** | Switch to `왼쪽`. The grip must move to the card's bottom-right, and dragging *right* must widen the card. |
+| 39 | A resize keeps the card on its edge and on its tab | **Not run — new** | Resize a card open on a mid-screen tab. Its outer edge must stay flush with the screen edge and its top must stay level with its tab's top, until the bottom clamp pushes it up. |
+| 40 | A resize clamps to the screen | **Not run — new** | Drag the grip far past the opposite edge and far below the Dock. The card must stop at the usable area rather than growing off screen. |
+| 41 | Each note remembers its own size | **Not run — new** | Resize note 1, then click note 2's tab. Note 2 opens at its own size; clicking back returns note 1 to the size you gave it. |
+| 42 | Sizes survive a relaunch | **Not run — new** | Resize two notes differently, quit from the menu bar, relaunch, and open each one. |
+| 43 | A never-resized note is unchanged by the upgrade | **Not run — new** | With settings from an older build, open a note that has never been resized. It must open at the `카드 너비` × `카드 높이` from `설정`, exactly as before. |
+| 44 | Deleting a note forgets its size | **Not run — new** | Resize a note, delete it, create a new one. The new note opens at the global size, not the deleted note's. |
+| 45 | The grip does not eat footer clicks | **Not run — new** | On both edges, click the `고정` pill and the `⋯` menu. Both must respond; the grip's corner is inset clear of them. |
+| 46 | Clicks still pass through beside the card | **Not run — new** | After resizing, click above and below the card into Safari or Finder. SideNote must own no window there - no window was added by this change. |
+| 47 | VoiceOver can resize the card | **Not run — new** | With VoiceOver on, navigate to `카드 크기 조절`, and use increment/decrement. The card grows and shrinks in 20 pt steps and the value announced tracks it. |

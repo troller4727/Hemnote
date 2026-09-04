@@ -3,7 +3,8 @@
 A private, Mac-only notes utility. Move the pointer to a configured screen edge
 and your note tabs appear, each one placed wherever you dragged it down that
 edge; click a tab and that note slides in from the same edge as a compact pastel
-card aligned to its tab. Note bodies are Markdown, rendered locally.
+card aligned to its tab, at whatever size you dragged that note's card to. Note
+bodies are Markdown, rendered locally, with tickable checklists in the preview.
 
 Everything stays on the Mac: no account, no server, no analytics, no AI or API
 dependency at runtime. SideNote requests no Accessibility, Input Monitoring, or
@@ -70,6 +71,8 @@ launch). SideNote never reads or writes the shared
 | New note | Menu bar → `새 노트` (⌘N), or card footer → `⋯` → `새 노트` |
 | Insert Markdown | Card footer: `#` heading, **B** bold, *I* italic, `</>` inline code, bullet list, checklist, link |
 | Render Markdown | Card footer → eye icon; the pencil returns to the source |
+| Tick a checklist | In `미리보기`, click the box beside a `- [ ]` item |
+| Resize the card | Drag the hatched grip at the card's lower inward corner |
 | Move one tab | Drag that tab up or down; it stays where you drop it and no other tab moves |
 | Reorder tabs | `Option`-drag a tab up or down |
 | Tab color | Card footer → `⋯` → `탭 색상` |
@@ -116,6 +119,27 @@ by an `Option`-drag that snaps to the nearest row. Tab order and tab placement
 stay entirely separate - moving a tab never renumbers a note, and reordering
 never moves a tab you placed by hand.
 
+### Resizing the card
+
+The open card has a small hatched grip in its lower **inward** corner - bottom
+left on the right edge, bottom right on the left. Drag it and the card resizes
+live: inward widens it, downward heightens it. The card stays flush against the
+screen edge and its top stays on its tab, because those are the two edges that
+do not move.
+
+The size is clamped to the same 280-600 pt width and 200-700 pt height as the
+settings sliders, and then to what the display can actually hold, so a drag
+cannot push the card off screen. VoiceOver can resize it too: the grip is an
+adjustable element that reports the current size and grows or shrinks it in
+20 pt steps.
+
+**Each note remembers its own size.** Click another tab and the card switches to
+that note's size; a note you have never resized opens at the `카드 너비` and
+`카드 높이` from `설정`, which is exactly what every note did before. Sizes are
+stored per note id in your settings file, not in the note itself, so nothing in
+the notes database changed and there is nothing to migrate. Deleting a note
+forgets its size.
+
 ### Opening and closing
 
 Clicking a tab opens its note. Clicking that **same** tab again closes just the
@@ -161,6 +185,17 @@ lists, block quotes, inline code, fenced code blocks, and horizontal rules. Bloc
 structure comes from a pure local parser; inline spans come from Foundation's
 `AttributedString(markdown:)`.
 
+**Checklists tick in the preview.** An item written `- [ ] text` or `- [x] text`
+renders as a real checkbox, and clicking it flips that item immediately and
+autosaves. Only the box is a control - the item's text stays selectable, and
+ordinary bullets and every other block stay as read-only as before.
+
+A tick rewrites exactly one character of your note: the one between the
+brackets. Indentation, the list marker, the spacing, and the wording all come
+back byte for byte, and two items reading the same words tick independently,
+because each checkbox is identified by where it sits in the source rather than
+by what it says.
+
 ## Layout
 
 | Path | Role |
@@ -173,18 +208,20 @@ structure comes from a pure local parser; inline spans come from Foundation's
 | `Sources/SideNote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
 | `Sources/SideNote/Markdown.swift` | Pure Markdown block parser for the preview |
 | `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules |
+| `Sources/SideNote/Markdown.swift` (`MarkdownChecklist`) | The pure one-character checkbox toggle behind a preview tick |
 | `Sources/SideNote/MarkdownTextView.swift` | `NSTextView` body editor and the bridge that applies an insertion at the live caret |
-| `Sources/SideNote/NotePreviewView.swift` | Markdown preview and the edit/preview mode state |
-| `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation, including the per-note tab placements |
+| `Sources/SideNote/NotePreviewView.swift` | Markdown preview, its interactive checkboxes, and the edit/preview mode state |
+| `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation, including the per-note tab placements and card sizes |
 | `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
 | `Sources/SideNote/NoteTabView.swift` | One tab window's content, and the one gesture that separates a click, a tab drag, and an `Option` reorder |
-| `Sources/SideNote/NoteCardView.swift` | The card window's content: title, body, and the compact footer |
+| `Sources/SideNote/NoteCardView.swift` | The card window's content: title, body, the compact footer, and the corner resize grip |
 | `Sources/SideNote/SettingsView.swift` | Settings form |
 | `Tests/SideNoteTests/` | Unit tests (no timers, no sleeps) |
 
 ## Scope
 
 Rich text, images, iCloud sync, collaboration, accounts, and analytics are
-explicitly out of scope for the MVP. Checklists exist only as Markdown source
-(`- [ ]`), not as interactive controls. Markdown is limited to the local editing
-and preview described above.
+explicitly out of scope for the MVP. Checklists are Markdown source (`- [ ]`)
+that the preview renders as tickable boxes; there is no separate task model, no
+due dates, and no completion state outside the note's own text. Markdown is
+limited to the local editing and preview described above.

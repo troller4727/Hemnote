@@ -24,6 +24,10 @@ public final class SideNoteController {
     /// persisted. The live value wins over the stored one so the window follows
     /// the pointer without a settings write per frame.
     @ObservationIgnored private var draggedTab: (id: UUID, position: Double)?
+    /// The card being resized and the size it is at right now, before the drop
+    /// is persisted. Keyed by note so switching notes mid-drag cannot carry a
+    /// size across, exactly like `draggedTab`.
+    @ObservationIgnored private var resizingCard: (id: UUID, size: CGSize)?
 
     public init(settings: AppSettings, store: NoteStore) {
         self.settings = settings
@@ -133,8 +137,10 @@ public final class SideNoteController {
         let id = note.id
         try? store.delete(note)
         reload()
-        // Forget the placement too, so the dictionary never outlives its notes.
+        // Forget the placement and the card size too, so neither dictionary
+        // outlives its notes.
         settings.setTabPosition(nil, for: id)
+        settings.setCardSize(nil, for: id)
         dispatch(.noteDeleted(id))
         // The remaining tabs keep their materialized positions; refresh only
         // removes the deleted window and keeps the selected card aligned.
@@ -223,6 +229,48 @@ public final class SideNoteController {
         settings.setTabPosition(geometry.resolvedTabPosition(dragged.position, avoiding: others), for: note.id)
     }
 
+    // MARK: - Card size
+
+    /// The size the open card is showing at: the in-flight resize, the selected
+    /// note's own stored size, or - for a note that has never been resized, and
+    /// for every note written before per-note sizes existed - the global
+    /// setting. Reading it per present is what switches the size when another
+    /// note is selected.
+    public var cardSize: CGSize {
+        if let resizingCard, resizingCard.id == state.selectedNoteID { return resizingCard.size }
+        if let id = state.selectedNoteID { return settings.cardSize(for: id) }
+        return CGSize(width: settings.panelWidth, height: settings.cardHeight)
+    }
+
+    /// The size a resize drag of `delta` screen points from `start` lands on,
+    /// clamped to the settings ranges and to the display the card is on.
+    public func resizedCard(from start: CGSize, byScreenDelta delta: CGSize) -> CGSize {
+        geometry.resizedCard(
+            from: start,
+            byScreenDelta: delta,
+            widthRange: CGFloat(AppSettings.panelWidthRange.lowerBound)...CGFloat(AppSettings.panelWidthRange.upperBound),
+            heightRange: CGFloat(AppSettings.cardHeightRange.lowerBound)...CGFloat(AppSettings.cardHeightRange.upperBound)
+        )
+    }
+
+    /// Resize the open card right now, without writing anything. Like a tab
+    /// drag, this re-places the window directly rather than through `present`,
+    /// whose queued 210 ms slide would lag a frame behind the pointer.
+    public func resizeCard(to size: CGSize) {
+        guard let id = state.selectedNoteID else { return }
+        resizingCard = (id, size)
+        guard state.isVisible else { return }
+        coordinator?.reposition(geometry: geometry, tabs: placements, selected: selectedTabPosition)
+    }
+
+    /// End of a resize: store the size once, so it survives a relaunch and the
+    /// drag itself never wrote to `UserDefaults` per frame.
+    public func commitCardSize() {
+        guard let resizing = resizingCard else { return }
+        resizingCard = nil
+        settings.setCardSize(resizing.size, for: resizing.id)
+    }
+
     /// Reorder driven by the tab's own `Option`-drag, which replaced the `List`
     /// row drag when the tabs became draggable.
     public func reorderTab(_ note: Note, draggedBy dy: CGFloat) {
@@ -307,14 +355,15 @@ public final class SideNoteController {
 
     /// The windows are placed on the display the trigger fired on.
     var geometry: PanelGeometry {
+        let size = cardSize
         let screen = monitor.triggeredScreen
             ?? NSScreen.main.map { ScreenSnapshot(frame: $0.frame, visibleFrame: $0.visibleFrame) }
             ?? ScreenSnapshot(frame: .zero)
         return PanelGeometry(
             side: settings.side,
             screen: screen,
-            cardWidth: CGFloat(settings.panelWidth),
-            cardHeight: CGFloat(settings.cardHeight),
+            cardWidth: size.width,
+            cardHeight: size.height,
             noteCount: notes.count,
             railPosition: settings.railPosition
         )

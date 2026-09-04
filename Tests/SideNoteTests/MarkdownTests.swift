@@ -47,7 +47,7 @@ final class MarkdownParserTests: XCTestCase {
         for marker in ["-", "*", "+"] {
             XCTAssertEqual(
                 MarkdownParser.parse("\(marker) one\n\(marker) two"),
-                [.unorderedList(["one", "two"])]
+                [.unorderedList([.plain("one"), .plain("two")])]
             )
         }
     }
@@ -66,7 +66,7 @@ final class MarkdownParserTests: XCTestCase {
     func testABlankLineEndsAList() {
         XCTAssertEqual(
             MarkdownParser.parse("- one\n\nafter"),
-            [.unorderedList(["one"]), .paragraph("after")]
+            [.unorderedList([.plain("one")]), .paragraph("after")]
         )
     }
 
@@ -150,7 +150,7 @@ final class MarkdownParserTests: XCTestCase {
         XCTAssertEqual(MarkdownParser.parse(source), [
             .heading(level: 1, text: "Title"),
             .paragraph("Intro **line**."),
-            .unorderedList(["a", "b"]),
+            .unorderedList([.plain("a"), .plain("b")]),
             .orderedList(start: 1, items: ["first", "second"]),
             .quote(["quoted"]),
             .codeBlock(language: nil, code: "code"),

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The note card is deliberately independent of the edge-specific tab shape:
@@ -35,6 +36,7 @@ struct NoteCardView: View {
     @State private var isConfirmingDelete = false
     @State private var editorMode = NoteEditorModeState()
     @State private var editor = BodyTextViewBox()
+    @State private var resize = CardResizeDrag()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -59,6 +61,7 @@ struct NoteCardView: View {
         .tint(note.color.ink)
         .environment(\.markdownInk, note.color.ink)
         .clipShape(cardShape)
+        .overlay(alignment: gripAlignment) { resizeGrip }
         .accessibilityIdentifier("note-card")
         // Selecting another tab returns to 편집; the editor then takes focus on
         // the next main-actor turn, once it is actually in the window.
@@ -90,8 +93,19 @@ struct NoteCardView: View {
                 .padding(.horizontal, 8)
                 .onChange(of: note.body) { controller.touch(note) }
         } else {
-            NotePreviewView(source: note.body)
+            NotePreviewView(source: note.body) { markerOffset in
+                toggleCheckbox(at: markerOffset)
+            }
         }
+    }
+
+    /// Flips one checklist marker in the stored Markdown source and autosaves.
+    /// The offset comes from the parse the preview was rendered from; a body
+    /// that has changed underneath it no longer matches and nothing is written.
+    private func toggleCheckbox(at markerOffset: Int) {
+        guard let updated = MarkdownChecklist.toggled(note.body, at: markerOffset) else { return }
+        note.body = updated
+        controller.touch(note)
     }
 
     /// The card is evenly rounded: the same radius on all four corners, on both
@@ -99,6 +113,72 @@ struct NoteCardView: View {
     /// free-floating box rather than something growing out of the screen.
     private var cardShape: RoundedRectangle {
         NoteCardShape.rounded
+    }
+
+    // MARK: - Resize grip
+
+    /// The grip lives at the card's lower **inward** corner - bottom-left on the
+    /// right edge, bottom-right on the left - so it is always the corner that is
+    /// free to move. The edge-side corner is nailed to the screen edge and the
+    /// top is nailed to the tab.
+    private var gripAlignment: Alignment {
+        controller.settings.side == .left ? .bottomTrailing : .bottomLeading
+    }
+
+    /// Points of grip, and of footer inset kept clear for it.
+    private static let gripSize: CGFloat = 13
+    private static let gripInset: CGFloat = 18
+    /// How much one accessibility adjustment resizes the card.
+    private static let gripStep: CGFloat = 20
+
+    private var resizeGrip: some View {
+        ResizeGripShape(side: controller.settings.side)
+            .stroke(note.color.ink.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            .frame(width: Self.gripSize, height: Self.gripSize)
+            // Enough inset to clear the card's own 12 pt corner arc, and a hit
+            // area larger than the hatch itself.
+            .padding(6)
+            .contentShape(Rectangle())
+            .gesture(resizeGesture)
+            .help("카드 크기 조절")
+            .accessibilityElement()
+            .accessibilityIdentifier("note-card-resize-grip")
+            .accessibilityLabel("카드 크기 조절")
+            .accessibilityValue("\(Int(controller.cardSize.width)) × \(Int(controller.cardSize.height))")
+            // Pointer-free resizing: VoiceOver increment/decrement grows and
+            // shrinks the card through the same clamped arithmetic as the drag.
+            .accessibilityAdjustableAction { direction in
+                let step = direction == .increment ? Self.gripStep : -Self.gripStep
+                let start = controller.cardSize
+                controller.resizeCard(
+                    to: controller.resizedCard(
+                        from: start,
+                        byScreenDelta: CGSize(
+                            width: controller.settings.side == .left ? step : -step,
+                            height: -step
+                        )
+                    )
+                )
+                controller.commitCardSize()
+            }
+    }
+
+    /// Measured against the screen, not the view: the card resizes under the
+    /// pointer, which drags its own coordinate space with it and would collapse
+    /// `DragGesture.translation` back toward zero. The size is written once, at
+    /// the end, so a drag never writes to `UserDefaults` per frame.
+    private var resizeGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                let start = resize.begin(controller.cardSize)
+                controller.resizeCard(
+                    to: controller.resizedCard(from: start, byScreenDelta: resize.screenDelta())
+                )
+            }
+            .onEnded { _ in
+                controller.commitCardSize()
+                resize.reset()
+            }
     }
 
     // MARK: - Footer
@@ -134,6 +214,9 @@ struct NoteCardView: View {
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .padding(.top, 2)
+        // Leave the grip's corner empty rather than letting an overlay sit on
+        // top of a footer control and eat its clicks.
+        .padding(controller.settings.side == .left ? .trailing : .leading, Self.gripInset)
     }
 
     private var pinPill: some View {
@@ -223,5 +306,64 @@ struct NoteCardView: View {
         guard let updated = editor.insert(insertion) else { return }
         note.body = updated
         controller.touch(note)
+    }
+}
+
+/// A live card resize. Deliberately not `@Observable`: nothing in the card's
+/// body reads it, and an invalidation per drag frame would rebuild the gesture
+/// mid-drag - the same rule `TabDrag` follows.
+@MainActor
+final class CardResizeDrag {
+    private var anchor: CGPoint?
+    private var start: CGSize?
+
+    /// Records the press location and the size the card started at, once, and
+    /// returns that starting size on every frame of the drag.
+    func begin(_ size: CGSize) -> CGSize {
+        if let start { return start }
+        anchor = NSEvent.mouseLocation
+        start = size
+        return size
+    }
+
+    /// Screen points travelled since the press: `width` rightward, `height`
+    /// upward, the way `NSEvent.mouseLocation` reports them. The card window
+    /// resizes under the pointer and takes the view's coordinate space with it,
+    /// so `DragGesture.translation` would collapse back toward zero.
+    func screenDelta() -> CGSize {
+        guard let anchor else { return .zero }
+        let now = NSEvent.mouseLocation
+        return CGSize(width: now.x - anchor.x, height: now.y - anchor.y)
+    }
+
+    func reset() {
+        anchor = nil
+        start = nil
+    }
+}
+
+/// The hatched corner grip, drawn perpendicular to the corner it sits in. It
+/// mirrors with the panel side, because the corner does: on the right edge the
+/// card's free corner is its bottom-left, on the left edge its bottom-right.
+struct ResizeGripShape: Shape {
+    let side: PanelSide
+
+    /// Fractions of the box each hatch line is set in by.
+    private static let insets: [CGFloat] = [0.15, 0.45, 0.75]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for inset in Self.insets {
+            if side == .left {
+                // Bottom-right corner: lines run "/".
+                path.move(to: CGPoint(x: rect.minX + rect.width * inset, y: rect.maxY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * inset))
+            } else {
+                // Bottom-left corner: lines run "\\".
+                path.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * inset))
+                path.addLine(to: CGPoint(x: rect.maxX - rect.width * inset, y: rect.maxY))
+            }
+        }
+        return path
     }
 }

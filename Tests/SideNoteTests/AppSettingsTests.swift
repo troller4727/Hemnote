@@ -329,3 +329,119 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(PanelSide.right.opposite, .left)
     }
 }
+
+/// Per-note card sizes. Stored beside the tab placements in `UserDefaults` for
+/// the same reason: adding a field to `Note` would mean migrating the user's
+/// on-disk SwiftData store.
+@MainActor
+final class AppSettingsCardSizeTests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private let note = UUID()
+    private let other = UUID()
+
+    override func setUp() {
+        super.setUp()
+        suiteName = "SideNoteTests.CardSize.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        super.tearDown()
+    }
+
+    func testANoteThatWasNeverResizedUsesTheGlobalSetting() {
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.cardSize(for: note), CGSize(width: 285, height: 300))
+
+        settings.panelWidth = 400
+        settings.cardHeight = 500
+        XCTAssertEqual(
+            settings.cardSize(for: note),
+            CGSize(width: 400, height: 500),
+            "an unresized note follows the global setting, before and after it changes"
+        )
+    }
+
+    func testAResizedNoteKeepsItsOwnSize() {
+        let settings = AppSettings(defaults: defaults)
+        settings.setCardSize(CGSize(width: 420, height: 480), for: note)
+
+        XCTAssertEqual(settings.cardSize(for: note), CGSize(width: 420, height: 480))
+        XCTAssertEqual(settings.cardSize(for: other), CGSize(width: 285, height: 300), "only that note")
+
+        settings.panelWidth = 320
+        XCTAssertEqual(settings.cardSize(for: note).width, 420, "the global setting no longer applies to it")
+    }
+
+    func testACardSizeSurvivesARelaunch() {
+        AppSettings(defaults: defaults).setCardSize(CGSize(width: 512, height: 640), for: note)
+        XCTAssertEqual(AppSettings(defaults: defaults).cardSize(for: note), CGSize(width: 512, height: 640))
+    }
+
+    func testASizeIsClampedIntoRangeOnTheWayIn() {
+        let settings = AppSettings(defaults: defaults)
+        settings.setCardSize(CGSize(width: 10_000, height: 10_000), for: note)
+        XCTAssertEqual(settings.cardSize(for: note), CGSize(width: 600, height: 700))
+
+        settings.setCardSize(CGSize(width: -5, height: 0), for: note)
+        XCTAssertEqual(settings.cardSize(for: note), CGSize(width: 280, height: 200))
+    }
+
+    func testAnOutOfRangeOrBrokenStoredEntryIsRepairedOnRead() {
+        defaults.set([note.uuidString: 5_000.0, "not-a-uuid": 300.0], forKey: AppSettings.Key.cardWidths)
+        defaults.set([note.uuidString: Double.nan, other.uuidString: 350.0], forKey: AppSettings.Key.cardHeights)
+
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.cardSize(for: note).width, 600, "clamped, not trusted")
+        XCTAssertEqual(settings.cardSize(for: note).height, 300, "a broken height falls back to the global one")
+        XCTAssertEqual(settings.cardSize(for: other).height, 350, "one bad entry must not discard the rest")
+    }
+
+    func testAnOlderDefaultsDomainHasNoCardSizes() {
+        defaults.set(320.0, forKey: AppSettings.Key.panelWidth)
+        defaults.set(360.0, forKey: AppSettings.Key.cardHeight)
+        // Nothing was ever written under the new keys.
+        XCTAssertNil(defaults.dictionary(forKey: AppSettings.Key.cardWidths))
+
+        XCTAssertEqual(
+            AppSettings(defaults: defaults).cardSize(for: note),
+            CGSize(width: 320, height: 360),
+            "every existing note opens at exactly the size it always did"
+        )
+    }
+
+    func testForgettingASizeForgetsOnlyThatNote() {
+        let settings = AppSettings(defaults: defaults)
+        settings.setCardSize(CGSize(width: 420, height: 480), for: note)
+        settings.setCardSize(CGSize(width: 350, height: 400), for: other)
+
+        settings.setCardSize(nil, for: note)
+
+        XCTAssertEqual(settings.cardSize(for: note), CGSize(width: 285, height: 300), "back to the global size")
+        XCTAssertEqual(settings.cardSize(for: other), CGSize(width: 350, height: 400))
+    }
+
+    func testForgettingASizeThatWasNeverStoredWritesNothing() {
+        let settings = AppSettings(defaults: defaults)
+        var notifications = 0
+        settings.onChange = { notifications += 1 }
+
+        settings.setCardSize(nil, for: note)
+
+        XCTAssertEqual(notifications, 0)
+        XCTAssertNil(defaults.dictionary(forKey: AppSettings.Key.cardWidths))
+    }
+
+    func testStoringASizeNotifiesObserversOnceWithTheStoredValue() {
+        let settings = AppSettings(defaults: defaults)
+        var seen: [CGSize] = []
+        settings.onChange = { seen.append(settings.cardSize(for: self.note)) }
+
+        settings.setCardSize(CGSize(width: 9_000, height: 100), for: note)
+
+        XCTAssertEqual(seen, [CGSize(width: 600, height: 200)], "one notification, already clamped and stored")
+    }
+}
