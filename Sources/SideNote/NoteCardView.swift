@@ -34,7 +34,6 @@ struct NoteCardView: View {
     @Bindable var controller: SideNoteController
     @Bindable var note: Note
     @State private var isConfirmingDelete = false
-    @State private var editorMode = NoteEditorModeState()
     @State private var editor = BodyTextViewBox()
     @State private var resize = CardResizeDrag()
 
@@ -63,12 +62,12 @@ struct NoteCardView: View {
         .clipShape(cardShape)
         .overlay(alignment: gripAlignment) { resizeGrip }
         .accessibilityIdentifier("note-card")
-        // Selecting another tab returns to 편집; the editor then takes focus on
-        // the next main-actor turn, once it is actually in the window.
-        .task(id: note.id) { editorMode.select(noteID: note.id) }
-        .task(id: focusToken) {
+        // The one body editor outlives the selection, so a tab switch only has
+        // to hand it the focus again - on the next main-actor turn, once the
+        // incoming note's text is actually in the window.
+        .task(id: note.id) {
             await Task.yield()
-            if editorMode.mode == .edit { editor.focus() }
+            editor.focus()
         }
         .confirmationDialog(
             "이 노트를 삭제할까요?",
@@ -82,30 +81,13 @@ struct NoteCardView: View {
         }
     }
 
-    /// Changing either the note or the pane means the editor has to ask for
-    /// focus again.
-    private var focusToken: String { "\(note.id)-\(editorMode.mode.rawValue)" }
-
-    @ViewBuilder
+    /// One always-editable body. There is no second pane and no read-only
+    /// mode: the Markdown is styled where it is typed, so the caret, the
+    /// selection, and the footer's insertions work at every moment.
     private func body(for note: Note) -> some View {
-        if editorMode.mode == .edit {
-            MarkdownTextView(text: $note.body, box: editor)
-                .padding(.horizontal, 8)
-                .onChange(of: note.body) { controller.touch(note) }
-        } else {
-            NotePreviewView(source: note.body) { markerOffset in
-                toggleCheckbox(at: markerOffset)
-            }
-        }
-    }
-
-    /// Flips one checklist marker in the stored Markdown source and autosaves.
-    /// The offset comes from the parse the preview was rendered from; a body
-    /// that has changed underneath it no longer matches and nothing is written.
-    private func toggleCheckbox(at markerOffset: Int) {
-        guard let updated = MarkdownChecklist.toggled(note.body, at: markerOffset) else { return }
-        note.body = updated
-        controller.touch(note)
+        MarkdownTextView(text: $note.body, box: editor)
+            .padding(.horizontal, 8)
+            .onChange(of: note.body) { controller.touch(note) }
     }
 
     /// The card is evenly rounded: the same radius on all four corners, on both
@@ -195,18 +177,9 @@ struct NoteCardView: View {
                 ) {
                     apply(insertion)
                 }
-                .disabled(editorMode.mode != .edit)
             }
 
             Spacer(minLength: 0)
-
-            iconButton(
-                editorMode.mode == .edit ? "eye" : "pencil",
-                help: editorMode.mode == .edit ? NoteEditorMode.preview.localizedTitle : NoteEditorMode.edit.localizedTitle,
-                identifier: "note-mode-toggle"
-            ) {
-                editorMode.show(editorMode.mode == .edit ? .preview : .edit)
-            }
 
             moreMenu
         }

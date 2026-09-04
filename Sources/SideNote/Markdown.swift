@@ -1,316 +1,461 @@
 import Foundation
 
-/// One rendered block of a note's Markdown body.
+/// What one run of the Markdown source is, visually.
 ///
-/// Inline spans (bold, italic, links, inline code) are left as Markdown source
-/// inside these cases: `AttributedString(markdown:)` already understands them,
-/// so only block structure needs parsing here.
-public enum MarkdownBlock: Equatable, Sendable {
-    case heading(level: Int, text: String)
-    case paragraph(String)
-    case unorderedList([MarkdownListItem])
-    case orderedList(start: Int, items: [String])
-    case quote([String])
-    case codeBlock(language: String?, code: String)
+/// A role is a *display* decision, never a model one: the note body stays the
+/// verbatim source, and these spans are re-derived from it on every change.
+public enum MarkdownStyleRole: Equatable, Sendable {
+    case heading(level: Int)
+    case bold
+    case italic
+    case inlineCode
+    case codeBlock
+    case quote
     case rule
+    /// A list bullet or number, including the space after it.
+    case listMarker
+    /// The three characters of a GFM task box - `[`, its state, `]`.
+    case taskMarker(isChecked: Bool)
+    /// A link's label text.
+    case link
+    /// A link's URL, between the parentheses.
+    case linkTarget
+    /// A syntax marker that stays visible but is pushed into the background:
+    /// the `#`, the `**`, the backticks, the `>`, the brackets.
+    case syntax
 }
 
-/// One item of an unordered list. An ordinary bullet carries only its text; a
-/// GFM task item (`- [ ] buy milk`) also carries the state of its checkbox and
-/// where that checkbox lives in the source.
-public struct MarkdownListItem: Equatable, Sendable {
-    public let text: String
-    /// `nil` for an ordinary bullet, which stays noninteractive in the preview.
-    public let checkbox: MarkdownCheckbox?
-
-    public init(text: String, checkbox: MarkdownCheckbox? = nil) {
-        self.text = text
-        self.checkbox = checkbox
-    }
-
-    /// An ordinary bullet.
-    public static func plain(_ text: String) -> MarkdownListItem {
-        MarkdownListItem(text: text)
-    }
-}
-
-/// A task item's checkbox: its state, and the offset of the one source
-/// character a toggle rewrites.
+/// One styling span: a UTF-16 range of the source and what it should look like.
 ///
-/// The offset - not the item's text or its ordinal - is what identifies the
-/// marker, so two items reading `- [ ] call back` toggle independently.
-public struct MarkdownCheckbox: Equatable, Sendable {
+/// UTF-16 because that is the only unit `NSTextView`, `NSTextStorage`, and
+/// `NSLayoutManager` speak. Keeping the pure model in the same unit means the
+/// AppKit bridge does no offset conversion at all, so there is nowhere for an
+/// emoji or a CRLF to shift a range by one.
+public struct MarkdownStyleSpan: Equatable, Sendable {
+    public let role: MarkdownStyleRole
+    public let range: NSRange
+
+    public init(_ role: MarkdownStyleRole, _ range: NSRange) {
+        self.role = role
+        self.range = range
+    }
+}
+
+/// A GFM task box found in the source: its state, and the UTF-16 offset of the
+/// single character a toggle rewrites.
+///
+/// The offset - not the item's text or its ordinal - identifies the marker, so
+/// two items reading `- [ ] call back` toggle independently.
+public struct MarkdownTaskMarker: Equatable, Sendable {
     public let isChecked: Bool
-    /// Character offset, from the start of the source, of the single character
-    /// between the brackets.
+    /// UTF-16 offset of the character between the brackets.
     public let markerOffset: Int
 
     public init(isChecked: Bool, markerOffset: Int) {
         self.isChecked = isChecked
         self.markerOffset = markerOffset
     }
+
+    /// The whole `[ ]` triple - the only part of the line a click may toggle.
+    public var range: NSRange { NSRange(location: markerOffset - 1, length: 3) }
 }
 
-/// Line-based Markdown block parser. Pure and deterministic: same string in,
-/// same blocks out, no locale or environment input.
+/// Turns Markdown source into display spans over that same source.
 ///
-/// ponytail: block-level CommonMark subset only - headings, paragraphs, lists,
-/// quotes, fenced code, and rules. Nested lists, tables, and reference links
-/// would need a real CommonMark implementation; add one only if notes start
-/// needing them.
-public enum MarkdownParser {
-    public static func parse(_ source: String) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = []
-        let (lines, starts) = splitLines(source)
-        var index = 0
-
-        while index < lines.count {
-            let line = lines[index]
-
-            if let fence = codeFence(line) {
-                index += 1
-                var code: [String] = []
-                while index < lines.count, codeFence(lines[index])?.marker != fence.marker {
-                    code.append(lines[index])
-                    index += 1
-                }
-                if index < lines.count { index += 1 } // closing fence
-                blocks.append(.codeBlock(language: fence.language, code: code.joined(separator: "\n")))
-                continue
-            }
-
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                index += 1
-                continue
-            }
-
-            if isRule(line) {
-                blocks.append(.rule)
-                index += 1
-                continue
-            }
-
-            if let heading = heading(line) {
-                blocks.append(.heading(level: heading.level, text: heading.text))
-                index += 1
-                continue
-            }
-
-            if quoteContent(line) != nil {
-                var quoted: [String] = []
-                while index < lines.count, let content = quoteContent(lines[index]) {
-                    quoted.append(content)
-                    index += 1
-                }
-                blocks.append(.quote(quoted))
-                continue
-            }
-
-            if unorderedItem(line, lineStart: starts[index]) != nil {
-                var items: [MarkdownListItem] = []
-                while index < lines.count,
-                      let item = unorderedItem(lines[index], lineStart: starts[index]),
-                      !isRule(lines[index]) {
-                    items.append(item)
-                    index += 1
-                }
-                blocks.append(.unorderedList(items))
-                continue
-            }
-
-            if let first = orderedItem(line) {
-                var items: [String] = []
-                while index < lines.count, let item = orderedItem(lines[index]) {
-                    items.append(item.text)
-                    index += 1
-                }
-                blocks.append(.orderedList(start: first.number, items: items))
-                continue
-            }
-
-            // Paragraph: consecutive lines that start no other block, joined so
-            // a soft-wrapped source paragraph renders as one run of text.
-            var paragraph: [String] = []
-            while index < lines.count, isParagraphLine(lines[index]) {
-                paragraph.append(lines[index].trimmingCharacters(in: .whitespaces))
-                index += 1
-            }
-            blocks.append(.paragraph(paragraph.joined(separator: " ")))
-        }
-
-        return blocks
-    }
-
-    // MARK: - Line classification
-
-    private static func isParagraphLine(_ line: String) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return false }
-        return codeFence(line) == nil
-            && !isRule(line)
-            && heading(line) == nil
-            && quoteContent(line) == nil
-            && unorderedItem(line, lineStart: 0) == nil
-            && orderedItem(line) == nil
-    }
-
-    /// Every line of `source` with the character offset it begins at, so a task
-    /// item can record exactly where its checkbox lives.
+/// Pure and deterministic: same string in, same spans out, no locale or
+/// environment input, and the source is never rewritten. This is the whole of
+/// SideNote's Markdown understanding - there is no second parser, no rendered
+/// copy, and nothing to keep in sync.
+///
+/// ponytail: a line-oriented CommonMark subset - headings, lists, task items,
+/// quotes, fenced code, rules, and the four inline constructs. Nested lists,
+/// tables, reference links, and setext headings would need a real CommonMark
+/// implementation; add one only if notes start needing them.
+public enum MarkdownStyler {
+    /// Every styling span for `source`, in **outermost-first document order**:
+    /// ascending by location, and for equal locations the longer range first.
     ///
-    /// Splits on `Character.isNewline` rather than on `CharacterSet.newlines`,
-    /// which would count the two halves of a CRLF as two separate breaks and
-    /// leave the offsets - and a pasted Windows note's paragraphs - wrong. Swift
-    /// already treats `\r\n` as one `Character`, and every offset here is a
-    /// character offset, so the pair costs exactly one either way.
-    static func splitLines(_ source: String) -> (text: [String], start: [Int]) {
-        var texts: [String] = []
-        var starts: [Int] = []
-        var lineStart = source.startIndex
-        var lineStartOffset = 0
-        var cursor = source.startIndex
-        var offset = 0
+    /// That order is the contract the applier relies on: a construct is styled
+    /// before the delimiters and nested spans inside it, so dimming a `**` lands
+    /// on top of the bold it belongs to rather than under it.
+    public static func spans(in source: String) -> [MarkdownStyleSpan] {
+        var pass = Pass(text: source as NSString)
+        pass.run()
+        return pass.sorted()
+    }
 
-        while cursor < source.endIndex {
-            guard source[cursor].isNewline else {
-                cursor = source.index(after: cursor)
-                offset += 1
-                continue
+    /// Every task box in `source`, in document order.
+    public static func taskMarkers(in source: String) -> [MarkdownTaskMarker] {
+        spans(in: source).compactMap { span in
+            guard case .taskMarker(let isChecked) = span.role else { return nil }
+            return MarkdownTaskMarker(isChecked: isChecked, markerOffset: span.range.location + 1)
+        }
+    }
+
+    /// The task box whose `[ ]` triple contains `utf16Index`, if any. This is
+    /// the click target: the marker and nothing else on the line.
+    public static func taskMarker(in source: String, containing utf16Index: Int) -> MarkdownTaskMarker? {
+        taskMarkers(in: source).first { NSLocationInRange(utf16Index, $0.range) }
+    }
+
+    // MARK: - The scan
+
+    private struct Pass {
+        let text: NSString
+        var spans: [MarkdownStyleSpan] = []
+
+        mutating func run() {
+            var openFence: unichar?
+            for content in Self.lineContents(in: text) {
+                if let fence = openFence {
+                    if fenceMarker(content) == fence {
+                        emit(.syntax, content)
+                        openFence = nil
+                    } else {
+                        emit(.codeBlock, content)
+                    }
+                    continue
+                }
+                if let fence = fenceMarker(content) {
+                    emit(.syntax, content)
+                    openFence = fence
+                    continue
+                }
+                block(content)
             }
-            texts.append(String(source[lineStart..<cursor]))
-            starts.append(lineStartOffset)
-            cursor = source.index(after: cursor)
-            offset += 1
-            lineStart = cursor
-            lineStartOffset = offset
         }
 
-        texts.append(String(source[lineStart...]))
-        starts.append(lineStartOffset)
-        return (texts, starts)
-    }
+        /// Classifies one line and styles it, then hands its text to `inline`.
+        mutating func block(_ content: NSRange) {
+            guard content.length > 0 else { return }
+            // Four or more leading spaces is indented code in CommonMark, which
+            // this subset has never rendered; leave the line as ordinary text.
+            guard let body = stripIndent(content), body.length > 0 else {
+                inline(content)
+                return
+            }
 
-    /// Up to three leading spaces keep a line at block level, as in CommonMark.
-    private static func stripIndent(_ line: String) -> String? {
-        var spaces = 0
-        var rest = Substring(line)
-        while let first = rest.first, first == " " {
-            spaces += 1
-            rest = rest.dropFirst()
+            if isRule(body) {
+                emit(.rule, content)
+                return
+            }
+
+            if let heading = heading(body) {
+                emit(.heading(level: heading.level), content)
+                emit(.syntax, NSRange(location: body.location, length: heading.prefixLength))
+                inline(dropping(heading.prefixLength, from: body))
+                return
+            }
+
+            if let prefix = quotePrefix(body) {
+                emit(.quote, content)
+                emit(.syntax, NSRange(location: body.location, length: prefix))
+                inline(dropping(prefix, from: body))
+                return
+            }
+
+            if let markerLength = unorderedMarker(body) {
+                emit(.listMarker, NSRange(location: body.location, length: markerLength))
+                let rest = dropping(markerLength, from: body)
+                if let task = taskBox(rest) {
+                    emit(.taskMarker(isChecked: task.isChecked), NSRange(location: task.location, length: 3))
+                    inline(NSRange(location: task.end, length: NSMaxRange(rest) - task.end))
+                } else {
+                    inline(rest)
+                }
+                return
+            }
+
+            if let markerLength = orderedMarker(body) {
+                emit(.listMarker, NSRange(location: body.location, length: markerLength))
+                inline(dropping(markerLength, from: body))
+                return
+            }
+
+            inline(content)
         }
-        return spaces <= 3 ? String(rest) : nil
-    }
 
-    private static func codeFence(_ line: String) -> (marker: Character, language: String?)? {
-        guard let body = stripIndent(line), let marker = body.first, marker == "`" || marker == "~" else {
+        /// Emphasis, inline code, and links inside one line's text. Recurses
+        /// into each construct's content, so `**bold with *stress***` styles
+        /// both. The inner range is always strictly shorter, so it terminates.
+        mutating func inline(_ range: NSRange) {
+            var index = range.location
+            let end = NSMaxRange(range)
+
+            while index < end {
+                switch text.character(at: index) {
+                case .backtick:
+                    if let close = find(.backtick, from: index + 1, to: end) {
+                        emit(.inlineCode, NSRange(location: index, length: close - index + 1))
+                        emit(.syntax, NSRange(location: index, length: 1))
+                        emit(.syntax, NSRange(location: close, length: 1))
+                        index = close + 1
+                        continue
+                    }
+
+                case .leftBracket:
+                    if let link = link(from: index, to: end) {
+                        emit(.link, link.label)
+                        emit(.syntax, NSRange(location: index, length: 1))
+                        emit(.syntax, NSRange(location: NSMaxRange(link.label), length: 2))
+                        emit(.linkTarget, link.target)
+                        emit(.syntax, NSRange(location: link.end - 1, length: 1))
+                        inline(link.label)
+                        index = link.end
+                        continue
+                    }
+
+                case let delimiter where delimiter == .asterisk || delimiter == .underscore:
+                    if let emphasis = emphasis(at: index, to: end, delimiter: delimiter) {
+                        let width = emphasis.markerLength
+                        emit(
+                            emphasis.isStrong ? .bold : .italic,
+                            NSRange(location: index, length: emphasis.end - index)
+                        )
+                        emit(.syntax, NSRange(location: index, length: width))
+                        emit(.syntax, NSRange(location: emphasis.end - width, length: width))
+                        inline(NSRange(
+                            location: index + width,
+                            length: emphasis.end - width - (index + width)
+                        ))
+                        index = emphasis.end
+                        continue
+                    }
+
+                default:
+                    break
+                }
+                index += 1
+            }
+        }
+
+        // MARK: Emission
+
+        mutating func emit(_ role: MarkdownStyleRole, _ range: NSRange) {
+            guard range.length > 0 else { return }
+            spans.append(MarkdownStyleSpan(role, range))
+        }
+
+        /// Outermost-first document order, with the emission index breaking a
+        /// tie so the result is fully determined by the input.
+        func sorted() -> [MarkdownStyleSpan] {
+            spans.enumerated().sorted { lhs, rhs in
+                if lhs.element.range.location != rhs.element.range.location {
+                    return lhs.element.range.location < rhs.element.range.location
+                }
+                if lhs.element.range.length != rhs.element.range.length {
+                    return lhs.element.range.length > rhs.element.range.length
+                }
+                return lhs.offset < rhs.offset
+            }.map(\.element)
+        }
+
+        // MARK: Line classification
+
+        /// Every line's content range - the line without its terminator.
+        /// `getLineStart` treats CRLF as the single break it is, so a Windows
+        /// note's offsets are the ones the text view will hand back.
+        static func lineContents(in text: NSString) -> [NSRange] {
+            var contents: [NSRange] = []
+            var index = 0
+            while index < text.length {
+                var start = 0
+                var end = 0
+                var contentsEnd = 0
+                text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: index, length: 0))
+                contents.append(NSRange(location: start, length: contentsEnd - start))
+                guard end > index else { break }
+                index = end
+            }
+            return contents
+        }
+
+        /// Up to three leading spaces keep a line at block level, as in
+        /// CommonMark. `nil` past that.
+        func stripIndent(_ range: NSRange) -> NSRange? {
+            var index = range.location
+            let end = NSMaxRange(range)
+            while index < end, text.character(at: index) == .space { index += 1 }
+            guard index - range.location <= 3 else { return nil }
+            return NSRange(location: index, length: end - index)
+        }
+
+        func dropping(_ count: Int, from range: NSRange) -> NSRange {
+            NSRange(location: range.location + count, length: range.length - count)
+        }
+
+        /// The fence character when `content` opens or closes a fenced block.
+        func fenceMarker(_ content: NSRange) -> unichar? {
+            guard let body = stripIndent(content), body.length >= 3 else { return nil }
+            let marker = text.character(at: body.location)
+            guard marker == .backtick || marker == .tilde else { return nil }
+            var run = 0
+            var index = body.location
+            while index < NSMaxRange(body), text.character(at: index) == marker {
+                index += 1
+                run += 1
+            }
+            return run >= 3 ? marker : nil
+        }
+
+        func isRule(_ body: NSRange) -> Bool {
+            let marker = text.character(at: body.location)
+            guard marker == .dash || marker == .asterisk || marker == .underscore else { return false }
+            var count = 0
+            for index in body.location..<NSMaxRange(body) {
+                let character = text.character(at: index)
+                if character == .space || character == .tab { continue }
+                guard character == marker else { return false }
+                count += 1
+            }
+            return count >= 3
+        }
+
+        /// An ATX heading needs a space (or the end of the line) after its
+        /// hashes, so `#hashtag` stays prose.
+        func heading(_ body: NSRange) -> (level: Int, prefixLength: Int)? {
+            var index = body.location
+            let end = NSMaxRange(body)
+            while index < end, text.character(at: index) == .hash { index += 1 }
+            let level = index - body.location
+            guard (1...6).contains(level) else { return nil }
+            guard index == end || isSpaceOrTab(text.character(at: index)) else { return nil }
+            return (level, index == end ? level : level + 1)
+        }
+
+        func quotePrefix(_ body: NSRange) -> Int? {
+            guard text.character(at: body.location) == .greaterThan else { return nil }
+            let next = body.location + 1
+            if next < NSMaxRange(body), isSpaceOrTab(text.character(at: next)) { return 2 }
+            return 1
+        }
+
+        func unorderedMarker(_ body: NSRange) -> Int? {
+            guard body.length >= 2 else { return nil }
+            let marker = text.character(at: body.location)
+            guard marker == .dash || marker == .asterisk || marker == .plus else { return nil }
+            guard isSpaceOrTab(text.character(at: body.location + 1)) else { return nil }
+            return 2
+        }
+
+        func orderedMarker(_ body: NSRange) -> Int? {
+            var index = body.location
+            let end = NSMaxRange(body)
+            while index < end, isDigit(text.character(at: index)) { index += 1 }
+            let digits = index - body.location
+            guard (1...9).contains(digits), index < end else { return nil }
+            let delimiter = text.character(at: index)
+            guard delimiter == .period || delimiter == .rightParen else { return nil }
+            guard index + 1 < end, isSpaceOrTab(text.character(at: index + 1)) else { return nil }
+            return digits + 2
+        }
+
+        /// `[ ]`, `[x]`, or `[X]` at the head of a list item's content, per GFM.
+        func taskBox(_ rest: NSRange) -> (location: Int, isChecked: Bool, end: Int)? {
+            var index = rest.location
+            let end = NSMaxRange(rest)
+            while index < end, isSpaceOrTab(text.character(at: index)) { index += 1 }
+            guard index + 2 < end else { return nil }
+            guard text.character(at: index) == .leftBracket,
+                  text.character(at: index + 2) == .rightBracket else { return nil }
+            let isChecked: Bool
+            switch text.character(at: index + 1) {
+            case .space: isChecked = false
+            case .lowerX, .upperX: isChecked = true
+            default: return nil
+            }
+            // GFM wants whitespace after the box; an empty item ends the line.
+            let after = index + 3
+            guard after == end || isSpaceOrTab(text.character(at: after)) else { return nil }
+            return (index, isChecked, after)
+        }
+
+        // MARK: Inline helpers
+
+        func find(_ character: unichar, from start: Int, to end: Int) -> Int? {
+            var index = start
+            while index < end {
+                if text.character(at: index) == character { return index }
+                index += 1
+            }
             return nil
         }
-        let run = body.prefix { $0 == marker }
-        guard run.count >= 3 else { return nil }
-        let info = body.dropFirst(run.count).trimmingCharacters(in: .whitespaces)
-        return (marker, info.isEmpty ? nil : info)
-    }
 
-    private static func isRule(_ line: String) -> Bool {
-        guard let body = stripIndent(line), let marker = body.first,
-              marker == "-" || marker == "*" || marker == "_" else { return false }
-        let stripped = body.filter { !$0.isWhitespace }
-        return stripped.count >= 3 && stripped.allSatisfy { $0 == marker }
-    }
-
-    private static func heading(_ line: String) -> (level: Int, text: String)? {
-        guard let body = stripIndent(line), body.first == "#" else { return nil }
-        let hashes = body.prefix { $0 == "#" }
-        guard (1...6).contains(hashes.count) else { return nil }
-        let rest = body.dropFirst(hashes.count)
-        // `#hashtag` is not a heading; ATX needs a space (or nothing) after.
-        guard rest.isEmpty || rest.first == " " || rest.first == "\t" else { return nil }
-        var text = rest.trimmingCharacters(in: .whitespaces)
-        // Optional closing sequence: `## Title ##`
-        while text.hasSuffix("#") { text.removeLast() }
-        return (hashes.count, text.trimmingCharacters(in: .whitespaces))
-    }
-
-    private static func quoteContent(_ line: String) -> String? {
-        guard let body = stripIndent(line), body.first == ">" else { return nil }
-        let rest = body.dropFirst()
-        return rest.hasPrefix(" ") ? String(rest.dropFirst()) : String(rest)
-    }
-
-    /// An unordered-list item, and its checkbox when the item is a GFM task
-    /// item. `lineStart` is the line's own offset in the source, which is what
-    /// turns the checkbox's position in the line into a source offset.
-    private static func unorderedItem(_ line: String, lineStart: Int) -> MarkdownListItem? {
-        guard let body = stripIndent(line), let marker = body.first,
-              marker == "-" || marker == "*" || marker == "+" else { return nil }
-        let rest = body.dropFirst()
-        guard let next = rest.first, next == " " || next == "\t" else { return nil }
-        guard let task = taskMarker(rest) else {
-            return .plain(rest.trimmingCharacters(in: .whitespaces))
-        }
-        // The indent `stripIndent` dropped is plain leading spaces, so the
-        // characters it removed are exactly `line.count - body.count`.
-        let indent = line.count - body.count
-        return MarkdownListItem(
-            text: task.text,
-            checkbox: MarkdownCheckbox(
-                isChecked: task.isChecked,
-                markerOffset: lineStart + indent + 1 + task.offsetInRest
+        func link(from start: Int, to end: Int) -> (label: NSRange, target: NSRange, end: Int)? {
+            guard let close = find(.rightBracket, from: start + 1, to: end) else { return nil }
+            guard close + 1 < end, text.character(at: close + 1) == .leftParen else { return nil }
+            guard let closeParen = find(.rightParen, from: close + 2, to: end) else { return nil }
+            return (
+                NSRange(location: start + 1, length: close - start - 1),
+                NSRange(location: close + 2, length: closeParen - close - 2),
+                closeParen + 1
             )
-        )
-    }
+        }
 
-    /// `[ ]`, `[x]`, or `[X]` at the head of a list item's content, per GFM.
-    /// `offsetInRest` counts from the start of `rest` - the text just after the
-    /// list marker - to the single character between the brackets.
-    private static func taskMarker(
-        _ rest: Substring
-    ) -> (isChecked: Bool, text: String, offsetInRest: Int)? {
-        let spaces = rest.prefix { $0 == " " || $0 == "\t" }
-        var body = rest.dropFirst(spaces.count)
-        guard body.first == "[" else { return nil }
-        body = body.dropFirst()
-        guard let state = body.first else { return nil }
-        body = body.dropFirst()
-        guard body.first == "]" else { return nil }
-        body = body.dropFirst()
-        // GFM wants whitespace after the box; an empty item ends the line there.
-        guard body.isEmpty || body.first == " " || body.first == "\t" else { return nil }
-        switch state {
-        case MarkdownChecklist.unchecked:
-            return (false, body.trimmingCharacters(in: .whitespaces), spaces.count + 1)
-        case MarkdownChecklist.checked, "X":
-            return (true, body.trimmingCharacters(in: .whitespaces), spaces.count + 1)
-        default:
+        func emphasis(
+            at start: Int,
+            to end: Int,
+            delimiter: unichar
+        ) -> (isStrong: Bool, markerLength: Int, end: Int)? {
+            let isStrong = start + 1 < end && text.character(at: start + 1) == delimiter
+            let width = isStrong ? 2 : 1
+            let contentStart = start + width
+            guard contentStart < end else { return nil }
+            // `_` never emphasizes inside a word, so `snake_case_name` stays one
+            // plain word. `*` may, exactly as CommonMark has it.
+            if delimiter == .underscore, !isWordBoundary(before: start) { return nil }
+
+            var index = contentStart
+            while index < end {
+                guard text.character(at: index) == delimiter else {
+                    index += 1
+                    continue
+                }
+                if isStrong {
+                    guard index + 1 < end, text.character(at: index + 1) == delimiter else {
+                        index += 1
+                        continue
+                    }
+                }
+                guard index > contentStart else {
+                    index += width
+                    continue
+                }
+                if delimiter == .underscore, !isWordBoundary(after: index + width) {
+                    index += 1
+                    continue
+                }
+                return (isStrong, width, index + width)
+            }
             return nil
         }
-    }
 
-    private static func orderedItem(_ line: String) -> (number: Int, text: String)? {
-        guard let body = stripIndent(line) else { return nil }
-        let digits = body.prefix { $0.isNumber }
-        guard (1...9).contains(digits.count), let number = Int(digits) else { return nil }
-        var rest = body.dropFirst(digits.count)
-        guard let delimiter = rest.first, delimiter == "." || delimiter == ")" else { return nil }
-        rest = rest.dropFirst()
-        guard let next = rest.first, next == " " || next == "\t" else { return nil }
-        return (number, rest.trimmingCharacters(in: .whitespaces))
+        func isWordBoundary(before index: Int) -> Bool {
+            index == 0 ? true : !isWord(text.character(at: index - 1))
+        }
+
+        func isWordBoundary(after index: Int) -> Bool {
+            index >= text.length ? true : !isWord(text.character(at: index))
+        }
+
+        func isWord(_ character: unichar) -> Bool {
+            // A lone surrogate is half a character that is part of a word far
+            // more often than not; treating it as one keeps `_` out of emoji.
+            guard let scalar = Unicode.Scalar(character) else { return true }
+            return CharacterSet.alphanumerics.contains(scalar)
+        }
+
+        func isSpaceOrTab(_ character: unichar) -> Bool {
+            character == .space || character == .tab
+        }
+
+        func isDigit(_ character: unichar) -> Bool {
+            character >= .digitZero && character <= .digitNine
+        }
     }
 }
 
-extension MarkdownBlock {
-    /// Stable identity for `ForEach`. Blocks are rendered from a freshly parsed
-    /// array every time, so the index is the identity.
-    public struct Identified: Identifiable {
-        public let id: Int
-        public let block: MarkdownBlock
-    }
-
-    public static func identified(_ blocks: [MarkdownBlock]) -> [Identified] {
-        blocks.enumerated().map { Identified(id: $0.offset, block: $0.element) }
-    }
-}
-
-/// Toggling a task item's checkbox in the Markdown source.
+/// Toggling a task item's box in the Markdown source.
 ///
 /// A toggle rewrites exactly one character - the one between the brackets - so
 /// every other byte of the note, including its indentation, its list marker,
@@ -319,34 +464,52 @@ public enum MarkdownChecklist {
     public static let unchecked: Character = " "
     public static let checked: Character = "x"
 
-    /// `source` with the checkbox at `markerOffset` flipped, or `nil` when that
-    /// offset no longer sits between a `[` and a `]`.
+    /// The one-character replacement that flips the box at `markerOffset`, or
+    /// `nil` when that UTF-16 offset no longer sits between the brackets of a
+    /// real task item.
     ///
-    /// The guard matters: a preview renders from a parse of the body, and the
-    /// body can change underneath it. Re-parsing the current source and
-    /// requiring the offset to still identify a real task item keeps a late
-    /// click from rewriting an unrelated bracket pair.
-    public static func toggled(_ source: String, at markerOffset: Int) -> String? {
-        guard markerOffset > 0, markerOffset + 1 < source.count else { return nil }
-        let isCurrentTaskMarker = MarkdownParser.parse(source).contains { block in
-            guard case .unorderedList(let items) = block else { return false }
-            return items.contains { $0.checkbox?.markerOffset == markerOffset }
-        }
-        guard isCurrentTaskMarker else { return nil }
-
-        let marker = source.index(source.startIndex, offsetBy: markerOffset)
-        guard source[source.index(before: marker)] == "[",
-              source[source.index(after: marker)] == "]" else { return nil }
-
-        let replacement: Character
-        switch source[marker] {
-        case unchecked: replacement = checked
-        case checked, "X": replacement = unchecked
-        default: return nil
-        }
-
-        var updated = source
-        updated.replaceSubrange(marker...marker, with: String(replacement))
-        return updated
+    /// The guard matters: an offset is read from a source that can change
+    /// underneath it, so re-deriving the markers and requiring an exact hit
+    /// keeps a late toggle from rewriting an unrelated bracket pair.
+    public static func toggle(
+        _ source: String,
+        at markerOffset: Int
+    ) -> (range: NSRange, replacement: String)? {
+        guard let marker = MarkdownStyler.taskMarker(in: source, containing: markerOffset),
+              marker.markerOffset == markerOffset else { return nil }
+        return (
+            NSRange(location: markerOffset, length: 1),
+            String(marker.isChecked ? unchecked : checked)
+        )
     }
+
+    /// `source` with the box at `markerOffset` flipped, or `nil` when there is
+    /// no box there.
+    public static func toggled(_ source: String, at markerOffset: Int) -> String? {
+        guard let edit = toggle(source, at: markerOffset) else { return nil }
+        return (source as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+    }
+}
+
+/// ASCII the scanner compares against, named rather than spelled as literals.
+private extension unichar {
+    static let tab: unichar = 0x09
+    static let space: unichar = 0x20
+    static let hash: unichar = 0x23
+    static let leftParen: unichar = 0x28
+    static let rightParen: unichar = 0x29
+    static let asterisk: unichar = 0x2A
+    static let plus: unichar = 0x2B
+    static let dash: unichar = 0x2D
+    static let period: unichar = 0x2E
+    static let digitZero: unichar = 0x30
+    static let digitNine: unichar = 0x39
+    static let greaterThan: unichar = 0x3E
+    static let upperX: unichar = 0x58
+    static let leftBracket: unichar = 0x5B
+    static let rightBracket: unichar = 0x5D
+    static let underscore: unichar = 0x5F
+    static let backtick: unichar = 0x60
+    static let lowerX: unichar = 0x78
+    static let tilde: unichar = 0x7E
 }

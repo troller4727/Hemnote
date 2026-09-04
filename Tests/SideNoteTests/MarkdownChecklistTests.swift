@@ -1,135 +1,12 @@
 import XCTest
 @testable import SideNote
 
-/// Task-list items: how they parse, and how one is toggled in the source.
+/// Toggling a task box in the Markdown source, and mapping a click onto one.
 ///
-/// The whole feature rests on one claim — a toggle rewrites exactly one
-/// character — so most of these assert the *whole* resulting string rather than
+/// The whole feature rests on one claim - a toggle rewrites exactly one
+/// character - so most of these assert the *whole* resulting string rather than
 /// just the item that changed.
 final class MarkdownChecklistTests: XCTestCase {
-
-    // MARK: - Parsing
-
-    func testAnUnorderedItemWithABoxIsATaskItem() {
-        XCTAssertEqual(
-            MarkdownParser.parse("- [ ] buy milk"),
-            [.unorderedList([
-                MarkdownListItem(text: "buy milk", checkbox: MarkdownCheckbox(isChecked: false, markerOffset: 3))
-            ])]
-        )
-        XCTAssertEqual(
-            MarkdownParser.parse("- [x] buy milk"),
-            [.unorderedList([
-                MarkdownListItem(text: "buy milk", checkbox: MarkdownCheckbox(isChecked: true, markerOffset: 3))
-            ])]
-        )
-    }
-
-    func testAnUppercaseBoxAlsoReadsAsChecked() {
-        guard case .unorderedList(let items)? = MarkdownParser.parse("- [X] done").first else {
-            return XCTFail("expected a list")
-        }
-        XCTAssertEqual(items.first?.checkbox?.isChecked, true)
-    }
-
-    func testEveryUnorderedMarkerCanCarryABox() {
-        for marker in ["-", "*", "+"] {
-            guard case .unorderedList(let items)? = MarkdownParser.parse("\(marker) [ ] task").first else {
-                return XCTFail("expected a list for \(marker)")
-            }
-            XCTAssertEqual(items.first?.checkbox, MarkdownCheckbox(isChecked: false, markerOffset: 3))
-        }
-    }
-
-    func testAnOrdinaryBulletCarriesNoCheckbox() {
-        XCTAssertEqual(
-            MarkdownParser.parse("- plain\n- also plain"),
-            [.unorderedList([.plain("plain"), .plain("also plain")])]
-        )
-    }
-
-    func testAnOrderedItemIsNeverATaskItem() {
-        // Ordered lists stay plain text, so `1. [ ] x` renders its brackets.
-        XCTAssertEqual(
-            MarkdownParser.parse("1. [ ] not a task"),
-            [.orderedList(start: 1, items: ["[ ] not a task"])]
-        )
-    }
-
-    func testTextThatOnlyLooksLikeABoxIsNotOne() {
-        for source in ["- [z] no", "- [] no", "- [ x] no", "- [ ]no", "- x[ ] no"] {
-            guard case .unorderedList(let items)? = MarkdownParser.parse(source).first else {
-                return XCTFail("expected a list for \(source)")
-            }
-            XCTAssertNil(items.first?.checkbox, "\(source) must not become a checkbox")
-        }
-    }
-
-    func testAnEmptyTaskItemIsStillATaskItem() {
-        // What the footer's 체크리스트 control leaves behind on a blank line.
-        guard case .unorderedList(let items)? = MarkdownParser.parse("- [ ] ").first else {
-            return XCTFail("expected a list")
-        }
-        XCTAssertEqual(items.first, MarkdownListItem(
-            text: "",
-            checkbox: MarkdownCheckbox(isChecked: false, markerOffset: 3)
-        ))
-        XCTAssertNotNil(MarkdownParser.parse("- [ ]").first)
-    }
-
-    func testAListMayMixTaskItemsAndPlainBullets() {
-        let source = "- [ ] one\n- two\n- [x] three"
-        XCTAssertEqual(MarkdownParser.parse(source), [.unorderedList([
-            MarkdownListItem(text: "one", checkbox: MarkdownCheckbox(isChecked: false, markerOffset: 3)),
-            .plain("two"),
-            MarkdownListItem(text: "three", checkbox: MarkdownCheckbox(isChecked: true, markerOffset: 19))
-        ])])
-    }
-
-    // MARK: - Offsets
-
-    func testEveryOffsetPointsAtTheCharacterBetweenTheBrackets() {
-        let source = """
-        # Shopping
-
-        - [ ] milk
-          - [x] indented
-        - [ ] eggs
-        """
-        for offset in offsets(in: source) {
-            let marker = source.index(source.startIndex, offsetBy: offset)
-            XCTAssertEqual(source[source.index(before: marker)], "[")
-            XCTAssertEqual(source[source.index(after: marker)], "]")
-        }
-    }
-
-    func testOffsetsSurviveMultibyteTextEarlierInTheNote() throws {
-        let source = "# 할 일 목록 🗒️\n\n- [ ] 우유 사기"
-        let offset = try XCTUnwrap(offsets(in: source).first)
-        let marker = source.index(source.startIndex, offsetBy: offset)
-        XCTAssertEqual(source[source.index(before: marker)], "[")
-        XCTAssertEqual(source[source.index(after: marker)], "]")
-    }
-
-    func testCRLFDoesNotSkewTheOffsets() {
-        // Swift counts `\r\n` as one `Character`, so the second line starts at
-        // character 10 - which is exactly what the toggle indexes by.
-        let source = "- [ ] one\r\n- [ ] two"
-        XCTAssertEqual(offsets(in: source), [3, 13])
-        XCTAssertEqual(MarkdownParser.splitLines(source).text, ["- [ ] one", "- [ ] two"])
-    }
-
-    func testSplitLinesAgreesWithTheOffsetsItReports() {
-        for source in ["a\nb", "a\r\nb", "a\rb", "", "\n", "trailing\n", "- [ ] x\n\n- [x] y"] {
-            let (texts, starts) = MarkdownParser.splitLines(source)
-            XCTAssertEqual(texts.count, starts.count)
-            for (text, start) in zip(texts, starts) {
-                let from = source.index(source.startIndex, offsetBy: start)
-                let to = source.index(from, offsetBy: text.count)
-                XCTAssertEqual(String(source[from..<to]), text, "for \(source.debugDescription)")
-            }
-        }
-    }
 
     // MARK: - Toggling
 
@@ -137,6 +14,13 @@ final class MarkdownChecklistTests: XCTestCase {
         XCTAssertEqual(MarkdownChecklist.toggled("- [ ] milk", at: 3), "- [x] milk")
         XCTAssertEqual(MarkdownChecklist.toggled("- [x] milk", at: 3), "- [ ] milk")
         XCTAssertEqual(MarkdownChecklist.toggled("- [X] milk", at: 3), "- [ ] milk")
+    }
+
+    func testTheEditIsOneCharacterWide() throws {
+        let edit = try XCTUnwrap(MarkdownChecklist.toggle("- [ ] milk", at: 3))
+        XCTAssertEqual(edit.range, NSRange(location: 3, length: 1))
+        XCTAssertEqual(edit.replacement, "x")
+        XCTAssertEqual(try XCTUnwrap(MarkdownChecklist.toggle("- [x] milk", at: 3)).replacement, " ")
     }
 
     func testTogglingLeavesEveryOtherCharacterAlone() throws {
@@ -148,7 +32,8 @@ final class MarkdownChecklistTests: XCTestCase {
 
         > quoted
         """
-        let toggled = try XCTUnwrap(MarkdownChecklist.toggled(source, at: offsets(in: source)[0]))
+        let offsets = MarkdownStyler.taskMarkers(in: source).map(\.markerOffset)
+        let toggled = try XCTUnwrap(MarkdownChecklist.toggled(source, at: offsets[0]))
         XCTAssertEqual(
             toggled.replacingOccurrences(of: "*   [x]", with: "*   [ ]"),
             source,
@@ -159,54 +44,115 @@ final class MarkdownChecklistTests: XCTestCase {
 
     func testTwoIdenticalItemsToggleIndependently() {
         let source = "- [ ] call back\n- [ ] call back"
-        let markers = offsets(in: source)
-        XCTAssertEqual(MarkdownChecklist.toggled(source, at: markers[1]), "- [ ] call back\n- [x] call back")
-        XCTAssertEqual(MarkdownChecklist.toggled(source, at: markers[0]), "- [x] call back\n- [ ] call back")
+        let offsets = MarkdownStyler.taskMarkers(in: source).map(\.markerOffset)
+        XCTAssertEqual(MarkdownChecklist.toggled(source, at: offsets[1]), "- [ ] call back\n- [x] call back")
+        XCTAssertEqual(MarkdownChecklist.toggled(source, at: offsets[0]), "- [x] call back\n- [ ] call back")
     }
 
     func testTogglingIsItsOwnInverse() throws {
         let source = "- [ ] a\n- [x] b\n- [ ] c"
-        for offset in offsets(in: source) {
+        for offset in MarkdownStyler.taskMarkers(in: source).map(\.markerOffset) {
             let once = try XCTUnwrap(MarkdownChecklist.toggled(source, at: offset))
             XCTAssertNotEqual(once, source)
             XCTAssertEqual(MarkdownChecklist.toggled(once, at: offset), source)
         }
     }
 
-    func testTheParsedStateFollowsTheToggle() throws {
+    func testTheStyledStateFollowsTheToggle() throws {
         let original = "- [ ] a\n- [ ] b"
-        let source = try XCTUnwrap(MarkdownChecklist.toggled(original, at: offsets(in: original)[1]))
-        guard case .unorderedList(let items)? = MarkdownParser.parse(source).first else {
-            return XCTFail("expected a list")
-        }
-        XCTAssertEqual(items.map { $0.checkbox?.isChecked }, [false, true])
-        XCTAssertEqual(items.map(\.text), ["a", "b"], "the item text must be untouched")
+        let offsets = MarkdownStyler.taskMarkers(in: original).map(\.markerOffset)
+        let source = try XCTUnwrap(MarkdownChecklist.toggled(original, at: offsets[1]))
+        XCTAssertEqual(MarkdownStyler.taskMarkers(in: source), [
+            MarkdownTaskMarker(isChecked: false, markerOffset: 3),
+            MarkdownTaskMarker(isChecked: true, markerOffset: 11)
+        ])
     }
+
+    func testTogglingSurvivesMultibyteTextEarlierInTheNote() throws {
+        let source = "# 할 일 목록 🗒️\n\n- [ ] 우유 사기"
+        let offset = try XCTUnwrap(MarkdownStyler.taskMarkers(in: source).first).markerOffset
+        XCTAssertEqual(
+            MarkdownChecklist.toggled(source, at: offset),
+            "# 할 일 목록 🗒️\n\n- [x] 우유 사기"
+        )
+    }
+
+    func testTogglingSurvivesCRLFSource() throws {
+        let source = "- [ ] one\r\n- [ ] two"
+        let offsets = MarkdownStyler.taskMarkers(in: source).map(\.markerOffset)
+        XCTAssertEqual(MarkdownChecklist.toggled(source, at: offsets[1]), "- [ ] one\r\n- [x] two")
+    }
+
+    // MARK: - Stale and junk offsets
 
     func testAStaleOrJunkOffsetWritesNothing() {
         let source = "- [ ] milk"
-        // Not between brackets, off either end, or pointing at plain text.
+        // Off either end, on a bracket, or pointing at plain text.
         for offset in [-1, 0, 1, 2, 4, 6, 9, 10, 99] {
             XCTAssertNil(MarkdownChecklist.toggled(source, at: offset), "offset \(offset)")
+            XCTAssertNil(MarkdownChecklist.toggle(source, at: offset), "offset \(offset)")
         }
         XCTAssertNil(MarkdownChecklist.toggled("", at: 0))
-        // A body edited since the preview rendered: the offset is in range but
-        // no longer sits in a box.
+        // A body edited since the offset was read: in range, but no longer a box.
         XCTAssertNil(MarkdownChecklist.toggled("plain text here", at: 3))
         // Brackets alone are not enough: a stale offset must not toggle a pair
         // that now belongs to ordinary prose or an ordinary list item.
         XCTAssertNil(MarkdownChecklist.toggled("aa[ ] plain", at: 3))
         XCTAssertNil(MarkdownChecklist.toggled("- plain [ ] box", at: 9))
+        // Nor one that is now inside a fenced code block.
+        XCTAssertNil(MarkdownChecklist.toggled("```\n- [ ] milk\n```", at: 7))
     }
 
     func testAnEmptyBoxSlotIsRefusedRatherThanGuessed() {
         XCTAssertNil(MarkdownChecklist.toggled("- [z] milk", at: 3))
     }
 
-    private func offsets(in source: String) -> [Int] {
-        MarkdownParser.parse(source).flatMap { block -> [Int] in
-            guard case .unorderedList(let items) = block else { return [] }
-            return items.compactMap { $0.checkbox?.markerOffset }
+    // MARK: - Click hit mapping
+
+    func testOnlyTheThreeMarkerCharactersAreAClickTarget() {
+        let source = "- [ ] buy milk"
+        for index in 0..<(source as NSString).length {
+            let marker = MarkdownStyler.taskMarker(in: source, containing: index)
+            if (2...4).contains(index) {
+                XCTAssertEqual(marker, MarkdownTaskMarker(isChecked: false, markerOffset: 3), "index \(index)")
+            } else {
+                XCTAssertNil(marker, "index \(index) is ordinary text")
+            }
+        }
+    }
+
+    func testAClickAnywhereOnTheBoxFindsTheSameMarker() {
+        let source = "- [x] a\n- [ ] b"
+        for index in 10...12 {
+            XCTAssertEqual(
+                MarkdownStyler.taskMarker(in: source, containing: index),
+                MarkdownTaskMarker(isChecked: false, markerOffset: 11)
+            )
+        }
+    }
+
+    func testAClickOnADuplicateItemFindsItsOwnMarker() {
+        let source = "- [ ] call back\n- [ ] call back"
+        XCTAssertEqual(MarkdownStyler.taskMarker(in: source, containing: 3)?.markerOffset, 3)
+        XCTAssertEqual(MarkdownStyler.taskMarker(in: source, containing: 19)?.markerOffset, 19)
+    }
+
+    func testAClickOutsideTheSourceFindsNothing() {
+        XCTAssertNil(MarkdownStyler.taskMarker(in: "- [ ] a", containing: -1))
+        XCTAssertNil(MarkdownStyler.taskMarker(in: "- [ ] a", containing: 99))
+        XCTAssertNil(MarkdownStyler.taskMarker(in: "", containing: 0))
+    }
+
+    /// A click reports the box under the pointer; the toggle re-derives it from
+    /// the current source. Round-tripping the two is what the text view does.
+    func testAClickedMarkerIsAlwaysToggleable() throws {
+        let source = "- [ ] 우유\r\n  * [X] 계란\n+ [x] 빵"
+        for marker in MarkdownStyler.taskMarkers(in: source) {
+            for index in marker.range.location..<NSMaxRange(marker.range) {
+                let hit = try XCTUnwrap(MarkdownStyler.taskMarker(in: source, containing: index))
+                XCTAssertEqual(hit, marker)
+                XCTAssertNotNil(MarkdownChecklist.toggle(source, at: hit.markerOffset))
+            }
         }
     }
 }

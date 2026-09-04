@@ -6,7 +6,8 @@ XcodeGen 2.46.0. Branch `macos-hover-notes`, then
 `sidenote-independent-tabs-claude` for independent per-tab placement, the
 tab-click toggle, and the evenly rounded card, then
 `sidenote-checklists-resize-claude` for tickable preview checklists and the
-per-note resizable card.
+per-note resizable card, then `sidenote-live-markdown-claude` for the
+always-editable live Markdown body that replaced the preview pane.
 
 ## Automated — completed
 
@@ -16,7 +17,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | Passed — 343 tests discovered, 342 passed, 1 foreground-only AppKit test skipped, 0 failures (294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | Passed — 387 tests discovered, 386 passed, 1 foreground-only AppKit test skipped, 0 failures (343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -31,8 +32,8 @@ All commands run from a clean checkout of this worktree.
 | The editor delegate follows the newly selected note's binding | `MarkdownTextViewCoordinatorTests` | 1 |
 | The tab label is derived, not a stored truncation | `NoteTabTitleTests` | 6 |
 | One window per tab for zero/one/many notes, the default layout's top anchor, and the spread that replaced the scrolling cap | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testATabWindowIsExactlyOneTab`, `testTheDefaultLayoutIsTheOldStackedRail`, `testMoreNotesThanFitSpreadInsteadOfPilingUp`, `testEveryDefaultTabStaysInsideTheUsableBox`, `testPeekingMirrorsAcrossSides` |
-| Markdown block parsing | `MarkdownParserTests` | 24 |
-| Notes open in `편집` so typing works at once | `NoteEditorModeTests` | 6 |
+| The pure UTF-16 source-to-style-span model, its ordering, precedence, malformed input, and Unicode/CRLF offsets | `MarkdownStyleTests` | 57 |
+| The live text view: attributes land, style is removed again, selection/caret/undo/typing attributes survive, composition is skipped, and a box toggles once | `LiveMarkdownTextViewTests` | 21 |
 | The body editor survives a tab switch instead of being rebuilt | `NoteEditorFocusTests` | 1 |
 | Switching side while peeking and while a note is open | `PanelStateMachineTests` | `testSwitchingSideWhilePeeking…`, `…WhileANoteIsOpen…`, `…WhilePinned…`, `…WhileHidden…` |
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
@@ -40,7 +41,7 @@ All commands run from a clean checkout of this worktree.
 | External-vs-internal multi-display edge classification | `ScreenEdgeResolverTests`, `EdgeMonitorTests` | 17 + 19 |
 | Settings persistence, invalid-value fallback, card-height defaults, and per-tab placements | `AppSettingsTests` | 26 |
 | Per-note card size persistence, the global fallback, and validation | `AppSettingsCardSizeTests` | 9 |
-| Task-item parsing and the one-character checkbox toggle | `MarkdownChecklistTests` | 19 |
+| The one-character checkbox toggle and the click-to-marker hit mapping | `MarkdownChecklistTests` | 15 |
 | The card resize arithmetic, its clamps, and the frame it lands on | `CardResizeTests` | 12 |
 | Per-note sizes through the controller, and a deleted note's cleanup | `SideNoteControllerCardSizeTests` | 9 |
 | Existing tab positions remain fixed across create, delete, and reorder | `SideNoteControllerTabPlacementTests` | 3 |
@@ -51,20 +52,30 @@ All commands run from a clean checkout of this worktree.
 | The tab-click toggle, from `open` and from `pinned` | `PanelStateMachineTests` | `testClickingATabOpensItsNote`, `testClickingTheOpenTabAgainClosesOnlyTheCard`, `testClickingTheClosedTabAThirdTimeOpensItAgain`, `testClickingAPinnedTabClosesTheCardAndReopensItStillPinned`, `testClickingADifferentTabSwitchesTheOneCardInsteadOfClosingIt`, `testClickingADifferentTabWhilePinnedFollowsThatNotesOwnPin`, `testClickingATabWhilePeekingOpensRatherThanCloses`, `testTheMenuCommandOpensAnAlreadyOpenNoteInsteadOfClosingIt`, `testAClosedCardStillHidesAfterThePointerLeaves` |
 | Rail-position persistence, default, and invalid-value fallback | `AppSettingsTests` | `testRailPositionIsClampedToTheNormalizedRange`, `testAnOutOfRangeStoredRailPositionIsClampedOnRead`, `testAnOlderDefaultsDomainKeepsTheRailAtTheTop`, `testChangingTheRailPositionNotifiesObserversWithTheStoredValue`, `testValuesPersistAcrossInstances` |
 
-Suite totals: `AppSettingsTests` 26, `AppSettingsCardSizeTests` 9,
+Suite totals: `AppSettingsTests` 29, `AppSettingsCardSizeTests` 9,
 `BodyTextViewBoxTests` 7, `CardResizeTests` 12,
-`ClickClassifierTests` 10, `EdgeMonitorTests` 19, `MarkdownChecklistTests` 19,
-`MarkdownEditingTests` 20,
-`MarkdownParserTests` 24, `MarkdownTextViewCoordinatorTests` 1,
-`NoteEditorFocusTests` 1, `NoteEditorModeTests` 6,
+`ClickClassifierTests` 10, `EdgeMonitorTests` 19,
+`LiveMarkdownTextViewTests` 21, `MarkdownChecklistTests` 15,
+`MarkdownEditingTests` 20, `MarkdownStyleTests` 57,
+`MarkdownTextViewCoordinatorTests` 1, `NoteEditorFocusTests` 1,
 `NoteCardShapeTests` 1, `NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 23,
-`PanelGeometryTests` 24, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
+`PanelGeometryTests` 26, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
 `PresentationFenceTests` 5, `SideNoteControllerCardSizeTests` 9,
 `SideNoteControllerTabPlacementTests` 3,
-`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 343, up from 294
-before preview checklists and the resizable card, 257 before independent tab
-placement, 226 before the draggable rail placement, and 173 before the
-compact-card change.
+`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 387, up from 343
+before the live Markdown body, 294 before preview checklists and the resizable
+card, 257 before independent tab placement, 226 before the draggable rail
+placement, and 173 before the compact-card change.
+
+`MarkdownParserTests` (24) and `NoteEditorModeTests` (6) are gone with the code
+they covered: the block parser and the `편집` / `미리보기` mode state no longer
+exist. Nothing they asserted was dropped silently - every Markdown construct they
+parsed is now asserted as a style span in `MarkdownStyleTests`, and the
+"a tab click accepts typing at once" rule they encoded is now structural rather
+than stateful, because there is no second pane to return from. Sections of this
+document written before that change and phrased in terms of `편집` / `미리보기`
+are kept as the dated record they are; the live-Markdown section at the end
+states what replaced them.
 
 Independent tab placement is the first change here that could not be additive:
 the single rail window it replaces no longer exists, so `railVisibleFrame`,
@@ -726,3 +737,138 @@ and moved the build and stores recoverably to
 | 45 | The grip does not eat footer clicks | **Not run — new** | On both edges, click the `고정` pill and the `⋯` menu. Both must respond; the grip's corner is inset clear of them. |
 | 46 | Clicks still pass through beside the card | **Not run — new** | After resizing, click above and below the card into Safari or Finder. SideNote must own no window there - no window was added by this change. |
 | 47 | VoiceOver can resize the card | **AX action passed; speech not run** | The real grip exposed increment/decrement and an AX increment grew both dimensions by 20 pt through the same controller path, with the new value persisted. VoiceOver navigation and spoken announcement remain manual. |
+
+## Always-editable live Markdown body
+
+Added on `sidenote-live-markdown-claude` from `e2343f8`. One user-visible change,
+and it removes a feature rather than adding one: the `편집` / `미리보기` split is
+gone. There is now a single body that is **always editable and always styled** -
+Markdown is rendered as display attributes on the very characters the user types.
+
+The screenshot that prompted this showed the separate rendered preview, where
+only a checkbox could be changed; the complaint was that Markdown made the note
+uneditable. The fix is not a better preview, it is no preview.
+
+Claude did not launch the app on this branch. Everything below marked
+**runtime-only** is unrun here and stated as such; it is not implied by the
+automated pass. No app was started, no `defaults` domain was written, and
+`~/Library/Application Support/SideNote` was never opened.
+
+### What actually changed
+
+| Removed | Replaced by |
+| --- | --- |
+| `NotePreviewView.swift` — the read-only preview, its SwiftUI blocks, its checkbox buttons, and `NoteEditorMode` / `NoteEditorModeState` | Nothing. There is one body. |
+| `MarkdownParser` — block parsing into `MarkdownBlock` / `MarkdownListItem` / `MarkdownCheckbox` | `MarkdownStyler` — the same source, scanned into `[MarkdownStyleSpan]` over that source |
+| The footer's `eye`/`pencil` toggle (`note-mode-toggle`), and the `.disabled` on every insertion button | The insertion buttons, always enabled |
+| `note-preview-checkbox-<offset>` buttons | The `[ ]` run in the body itself, hit-tested by glyph |
+| Character offsets in `MarkdownCheckbox` | UTF-16 offsets in `MarkdownTaskMarker`, the unit `NSTextView` speaks |
+
+### Proven automatically
+
+| Claim | Evidence |
+| --- | --- |
+| Every supported construct produces the spans it should, at the ranges it should | `MarkdownStyleTests` — headings 1–6 including the bare `#` and the `#hashtag` / seven-hash non-cases, rules in all five spellings, quotes with and without a space, all three unordered markers, ordered markers with `.` and `)`, task boxes, bold, italic, inline code, links, and fenced blocks |
+| Styling never rewrites the source | `testStylingNeverRewritesTheSource`, `testTheScanIsDeterministic`, `LiveMarkdownTextViewTests.testStylingNeverChangesTheCharacters` (restyled twice, compared verbatim) |
+| Overlap and precedence resolve one way, deterministically | `testARuleWinsOverAListMarker`, `testARuleWinsOverEmptyEmphasis`, `testCodeSuppressesEmphasisInsideIt`, `testEmphasisNestsInsideEmphasis`, `testALinkLabelStillStylesItsOwnMarkup`, `testEmphasisAtLineStartIsNotAListMarker`, `testInlineMarkupInsideAHeadingStillStyles`, `testMarkupInsideAFenceIsNotStyled` |
+| Spans arrive outermost-first, which is the contract the applier layers on | `testSpansArriveOutermostFirstInDocumentOrder` |
+| Malformed syntax styles nothing rather than swallowing the line | `testUnclosedMarkupIsLeftAlone` (`**bold`, `*it`, `` `code ``, `[label`, `[label](`, `[label]x(y)`, `__x`), `testEmptyEmphasisIsNotEmphasis`, `testAStrayBracketDoesNotSwallowTheRestOfTheLine`, `testAnUnterminatedFenceRunsToTheEnd`, `testATildeFenceIsNotClosedByBackticks` |
+| `_` does not emphasize inside a word | `testUnderscoresInsideAWordDoNotEmphasize` (`snake_case_name`, `a_b_c`), `testUnderscoreEmphasisWorksAtWordBoundaries` |
+| Every emitted range addresses whole composed characters, under emoji and CRLF | `testAStyledSpanAlwaysAddressesRealCharacters` — asserts `rangeOfComposedCharacterSequences` returns each span's own range |
+| UTF-16 offsets survive multibyte text and CRLF | `testOffsetsSurviveMultibyteTextEarlierInTheNote` (a `🗒️` puts the marker at 17, three units past a `Character` count), `testCRLFDoesNotSkewTheOffsets` (3 and 14, not 13) |
+| Attributes actually land, and compose | `LiveMarkdownTextViewTests.testAHeadingIsBiggerAndBold`, `testTheHashItselfKeepsTheHeadingSizeButIsDimmed`, `testBoldAndItalicLandOnTheirOwnRuns`, `testCodeIsMonospacedAndKeepsAnEnclosingBoldWeight`, `testATaskMarkerIsGivenItsOwnPlate`, `testAFencedBlockIsMonospacedThroughout` |
+| Style is *removed* again once the syntax is deleted | `testStyleIsRemovedWhenTheSyntaxIsDeleted` — deletes `# `, restyles, and asserts base size, no traits, and no background |
+| Restyling preserves the selection and the caret | `testRestylingKeepsTheSelection`, `testRestylingKeepsTheCaret` |
+| Restyling occupies no step of ⌘Z | `testRestylingRegistersNoUndoAction` |
+| Typing after a heading is not itself a heading | `testTypingAttributesGoBackToPlainAfterAHeading` |
+| A Hangul composition is never rewritten mid-flight | `testRestylingIsSkippedWhileAnInputMethodIsComposing` — sets marked text, restyles, and asserts the attributed string is untouched |
+| The card's ink carries through the whole document | `testTheInkColourFollowsTheCardsPalette` |
+| Only the three marker characters are a click target | `MarkdownChecklistTests.testOnlyTheThreeMarkerCharactersAreAClickTarget` — every index of `- [ ] buy milk` checked, and only 2–4 hit |
+| Every index inside a box finds that box, and duplicates find their own | `testAClickAnywhereOnTheBoxFindsTheSameMarker`, `testAClickOnADuplicateItemFindsItsOwnMarker`, `testAClickedMarkerIsAlwaysToggleable` (Korean text, CRLF, and all three list markers) |
+| A toggle still rewrites exactly one character and nothing else | `testTogglingFlipsOnlyTheOneMarker`, `testTheEditIsOneCharacterWide`, `testTogglingLeavesEveryOtherCharacterAlone`, `testTogglingIsItsOwnInverse`, `testTwoIdenticalItemsToggleIndependently`, `testTogglingSurvivesMultibyteTextEarlierInTheNote`, `testTogglingSurvivesCRLFSource` |
+| A stale or junk offset writes nothing | `testAStaleOrJunkOffsetWritesNothing` — now including an offset that has since moved inside a fenced code block |
+| In the live view a toggle is undoable and autosaves exactly once | `LiveMarkdownTextViewTests.testAToggleIsUndoable`, `testAToggleAutosavesOnceThroughTheOrdinaryTextChangePath` (asserts one delegate notification, not two and not zero), `testAToggleIsRefusedOnAReadOnlyView`, `testAStaleMarkerOffsetWritesNothingInTheLiveView` |
+| The editor still follows the newly selected note's binding after a tab switch | `MarkdownTextViewCoordinatorTests` (unchanged), `NoteEditorFocusTests` (unchanged — one text view survives the switch) |
+| The footer's insertions are unchanged | `MarkdownEditingTests` 20 and `BodyTextViewBoxTests` 7, both unchanged apart from one comment |
+| No SwiftData schema change | `git diff e2343f8 -- Sources/SideNote/Note.swift` is empty; `NoteStoreTests` (17) passes unchanged |
+
+### Deliberate design decisions
+
+- **Display attributes over the real source, not WYSIWYG.** The alternative -
+  hiding the `#` and the `**` when the caret is elsewhere - is what makes live
+  Markdown editors fragile: it breaks the one-to-one map between the glyphs on
+  screen and the characters in the file, and every caret, selection, and offset
+  bug follows from that. Here the markers stay, dimmed to 32% ink. Headings do
+  change font *size*, which changes layout but not the character-to-index map.
+- **UTF-16 everywhere, including in the pure model.** The previous checkbox
+  offsets were `Character` offsets, which differ from the text view's own unit
+  for exactly the inputs this app has to survive: emoji and CRLF. Converting at
+  the AppKit boundary would have been one more place to be off by one. The span
+  model is UTF-16, so the bridge converts nothing. This is a real API change:
+  `MarkdownChecklist.toggled` now takes a UTF-16 offset.
+- **One Markdown engine, not two.** `MarkdownParser` existed to feed the preview.
+  With the preview gone it would have survived only as the staleness check inside
+  `MarkdownChecklist`, i.e. a second, differently-shaped Markdown scanner kept
+  alive for one guard. It was deleted and the guard now re-derives markers from
+  `MarkdownStyler`, so there is one definition of what a task item is.
+- **The restyle is attribute-only, and that is what makes it safe.**
+  `NSTextStorage` attribute edits post no `NSText.didChangeNotification` and
+  register no undo action, so styling cannot loop back into a model write and
+  cannot push a user edit out of ⌘Z. Both are asserted rather than assumed.
+- **Restyling is skipped while an input method is composing.** A Hangul
+  composition lives in the text as marked text with its own underline attributes;
+  `setAttributes` over it cancels the composition. `hasMarkedText()` guards the
+  whole restyle, and the commit posts another change, which is where the styling
+  lands.
+- **Typing attributes are reset to plain on every restyle.** Otherwise the caret
+  left at the end of a heading inherits the heading font and the next keystroke
+  is typed 20 pt.
+- **The whole document is restyled on every change.** A note body is a few
+  kilobytes; an incremental paragraph-range restyle is real complexity for no
+  measured gain. Marked `ponytail:` in the source with the upgrade path.
+- **Only a single click toggles, and only on the box.** Multi-clicks fall through
+  to `super`, so double-click-to-select still works on the marker, and the rest
+  of the line has no click behavior at all - it is ordinary editable text.
+- **A click must land on the glyph, not near it.** `glyphIndex(for:in:)` returns
+  the *nearest* glyph, so a click in the empty space to the right of `- [ ] x`
+  would otherwise toggle the box. The glyph's own bounding rect has to contain
+  the point.
+- **The toggle goes through `shouldChangeText` / `didChangeText`, not a storage
+  swap.** That is what makes it undoable and what routes it through exactly the
+  same autosave as typing - one write, not a separate model path as the preview
+  had.
+- **The link colour is an underline, not `NSAttributedString.Key.link`.** The
+  `link` attribute makes AppKit treat the run as a button and take the click,
+  which is precisely what an always-editable body must not do.
+- **Not done:** paragraph-level layout (heading spacing, list hanging indents).
+  It changes no character mapping and would look better, but it is a second
+  category of attribute with its own AppKit quirks; add it if the body reads
+  cramped in use.
+
+### Accessibility identifiers
+
+- `note-body-editor` — unchanged, now the *only* body element. Its AX label is
+  still `노트 본문 (Markdown)`.
+- `note-mode-toggle` and `note-preview-checkbox-<offset>` are **gone**, with the
+  controls they named. Rows 31, 33, 34, 35, and 36 of the checklist above, and
+  row 18, were written against those identifiers and are superseded by rows 48–56
+  below. Every other pre-existing identifier is unchanged.
+
+### Manual acceptance checklist — new rows
+
+All **runtime-only**: none was executed, because the app was not launched on this
+branch.
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 48 | The body is editable and styled at the same time | **Not run — new** | Open a note, type `# 제목`, then keep typing on the next line. The heading grows and dims its `#` while the caret keeps moving; nothing becomes read-only. |
+| 49 | Every construct reads clearly | **Not run — new** | Paste a note containing a heading, `**bold**`, `*italic*`, `` `code` ``, `[label](url)`, `- item`, `1. item`, `- [ ] task`, `> quote`, a fenced block, and `---`. Each must be visually distinct, with its markers dimmed rather than hidden. |
+| 50 | The caret lands where it looks like it lands | **Not run — new** | Click in the middle of a heading and in the middle of a `**bold**` word. The caret must sit between the characters you clicked between, and ⌫ must delete that character. |
+| 51 | Clicking a `[ ]` toggles only that item, at once | **Not run — new** | With two identically worded items, click the first box. Only it flips; the caret does not move into the line. |
+| 52 | Clicking the item's *words* does not toggle | **Not run — new** | Click and drag across a task item's text. The caret/selection moves; the box does not change. Same for a click past the end of the line. |
+| 53 | The marker can be edited with the keyboard | **Not run — new** | Arrow into a `[ ]`, select the space, type `x`. The item reads checked and is styled as such. |
+| 54 | ⌘Z undoes a tick and a typed edit alike | **Not run — new** | Tick a box, type a word, then ⌘Z twice. The word goes, then the tick. Styling never consumes an undo step. |
+| 55 | Korean input composes normally | **Not run — new** | Type `# 안녕하세요` with the 2-set Hangul input source. Composition must not be interrupted mid-syllable, and the committed text must pick up the heading style. |
+| 56 | The footer controls work at every moment | **Not run — new** | With a selection, press each footer button. Each inserts source, keeps the caret/selection where `MarkdownEditingTests` says it should be, and the result restyles immediately. No button is ever disabled. |
+| 57 | A tab click still accepts typing immediately | **Not run — new** | Click a tab and type without clicking again. The characters land in that note's body. Switch tabs and repeat. |
+| 58 | A pasted Windows note is not skewed | **Not run — new** | Paste text with CRLF line endings containing task items. Boxes must sit on their own items and toggle the right one. |

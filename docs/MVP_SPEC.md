@@ -200,7 +200,6 @@ The MVP supports:
 
 - create note
 - edit title and Markdown body with autosave
-- switch the body between `편집` and `미리보기`
 - delete with confirmation
 - reorder tabs (`Option`-drag a tab)
 - select tab color from a small fixed palette
@@ -211,48 +210,72 @@ The MVP supports:
 The body is Markdown source, stored verbatim. There is no rendered copy and no
 data migration: every existing plain-text note is already valid Markdown.
 
-- The editor offers an accessible `편집` / `미리보기` control.
-- `편집` is an autosaving plain-text `NSTextView` over the raw source. It is not
-  a SwiftUI `TextEditor`: the footer needs the caret and selection to place
-  Markdown markers around them, and macOS 14 exposes neither from SwiftUI.
-  Smart quotes, dashes, and text replacement are off - they corrupt Markdown.
-- Opening or switching notes always returns to `편집`, so a tab click still
-  accepts typing immediately.
-- `미리보기` renders the source locally and is selectable and scrollable. It
-  writes back in exactly one case: a task item's checkbox.
-- Preview supports headings, paragraphs, bold, italic, links, unordered and
-  ordered lists, block quotes, inline code, fenced code blocks, and horizontal
-  rules.
-- Block structure is parsed by a pure, deterministic local parser
-  (`MarkdownParser`); inline spans come from Foundation's
-  `AttributedString(markdown:)`. No package dependency and no network.
+There is **one body, always editable**. The note is not switched between an
+editor and a renderer: the Markdown is styled live, in place, on the same text
+the user is typing. There is no mode control, nothing is ever read-only, and
+typing, selecting, undoing, and the footer's insertions work at every moment.
 
-#### Interactive checklists in the preview
+- The body is an autosaving `NSTextView` over the raw source. It is not a SwiftUI
+  `TextEditor`: the footer needs the caret and selection to place Markdown
+  markers around them, macOS 14 exposes neither from SwiftUI, and the live
+  styling needs the text storage. Smart quotes, dashes, and text replacement are
+  off - they corrupt Markdown.
+- Opening or switching notes hands the focus back to that same text view, so a
+  tab click still accepts typing immediately.
+- Styling is **display attributes only**, applied to the text storage: font
+  weight and size, colour, background tint, and underline. Nothing inserts,
+  removes, hides, or re-widths a character, so a caret offset is a source offset
+  at every moment and the selection maps onto the bytes it appears to.
+- Supported live: headings, bold, italic, inline code, links, unordered and
+  ordered lists, task items, block quotes, fenced code blocks, and horizontal
+  rules. Syntax markers stay **visible but de-emphasized** - dimmed rather than
+  hidden. This is a practical Obsidian-style live editor, not WYSIWYG: hiding
+  the markers is what makes a live editor fragile, because it breaks the
+  one-to-one map between what is on screen and what is stored.
+- The source-to-span model (`MarkdownStyler`) is pure, deterministic, and works
+  in **UTF-16 offsets** - the unit `NSTextView` and `NSTextStorage` speak - so
+  the AppKit bridge converts nothing and a CRLF or an emoji cannot shift a range.
+  There is no second parser and no rendered copy. No package dependency and no
+  network.
+- Restyling preserves the selection and the caret, registers no undo action,
+  resets typing attributes to plain so a keystroke after a heading is not itself
+  a heading, and is skipped while an input method is composing - a Hangul
+  composition carries its own marked-text attributes and rewriting them would
+  cancel it.
+- Attribute-only edits to the text storage post no text-change notification, so
+  styling can never loop back into a model write.
+
+#### Interactive checklists in the body
 
 An unordered-list item written as a GFM task item - `- [ ] text` or
-`- [x] text`, with any of the three list markers - renders in `미리보기` as a
-real checkbox, and clicking it toggles that item at once.
+`- [x] text`, with any of the three list markers - shows its box as a distinct,
+recognisable run, and clicking that box toggles the item at once.
 
-- Only the box is a control. The item's text stays selectable like the rest of
-  the preview, and an ordinary bullet, an ordered-list item, and every other
-  block stay entirely noninteractive.
+- Only the three characters `[`, its state, and `]` are the click target. The
+  rest of the line is ordinary editable, selectable text, and an ordinary
+  bullet, an ordered-list item, and every other line have no click behavior at
+  all. A click that lands past the end of a line toggles nothing.
+- Only a single click toggles; a double- or triple-click selects, as anywhere
+  else in the body. Typing over the marker with the keyboard works too - it is
+  just text.
 - A toggle rewrites **one character**: the one between the brackets. Indentation,
   the list marker, the spacing, and the item's own text come back byte for byte,
   and `Note.body` remains the single source of truth - there is no rendered copy
   and nothing to migrate.
-- The parser records each checkbox by its **character offset in the source**, not
-  by its text or its ordinal, so two items reading the same words toggle
-  independently.
-- The write goes through the same autosave as typing. A stale offset - a body
-  edited since the preview was rendered - is refused rather than applied, so a
-  late click can never rewrite an unrelated character.
+- Each box is identified by its **UTF-16 offset in the source**, not by its text
+  or its ordinal, so two items reading the same words toggle independently.
+- The write goes through the same text-input path as typing: it is undoable and
+  it autosaves exactly once, through the same change notification. An offset that
+  no longer sits between the brackets of a real task item - including one now
+  inside a fenced code block - is refused rather than applied.
 - `[x]` and `[X]` both read as checked; a toggle writes lowercase `[x]`.
 
 #### Markdown insertion controls
 
 The card footer offers compact controls that insert Markdown **source**: heading,
 bold, italic, inline code, bullet list, checklist, and link. They are not rich
-text - each one writes characters the preview already understands.
+text - each one writes characters the live styling already understands. They are
+always enabled, because the body is always editable.
 
 - Wrapping controls (bold, italic, inline code) wrap the selection and keep it
   selected; with no selection the caret lands between the markers; re-applying
@@ -335,8 +358,11 @@ data model should not prevent adding them later.
 - `MarkdownEditing`: pure Markdown source insertions and their caret rules.
 - `MarkdownChecklist`: the pure one-character checkbox toggle.
 - `NoteStore`: SwiftData CRUD and ordering.
-- `MarkdownParser`: pure Markdown block parsing for the preview.
-- SwiftUI views: tabs, editor, preview, menu, and settings; no global event logic.
+- `MarkdownStyler`: the pure UTF-16 source-to-style-span model.
+- `LiveMarkdownTextView` / `MarkdownStyleApplier`: the narrow AppKit bridge that
+  applies those spans to the text storage and turns a click on a task box into a
+  one-character edit.
+- SwiftUI views: tabs, editor, menu, and settings; no global event logic.
 - `AppSettings`: persisted user defaults with typed validation.
 
 ## Required verification
@@ -367,13 +393,29 @@ Automated tests must cover:
 - the card's alignment to the selected tab and its clamping inside the visible
   screen, on both edges, for zero, one, and many notes
 - the pure Markdown insertion transformations and their caret rules
-- Markdown block parsing and the "notes open in `편집`" rule
+- the source-to-span model: every supported construct, the outermost-first
+  ordering the applier depends on, precedence between overlapping constructs
+  (a rule over a list marker, code over emphasis, emphasis nested in emphasis, a
+  link label styled in its own right), malformed syntax that must style nothing,
+  and that a scan never rewrites the source
+- span offsets under Unicode and CRLF: that every emitted range addresses whole
+  composed characters and that a surrogate pair or a `\r\n` earlier in the note
+  does not shift one
+- the live text view: that styling changes no character, that a heading, bold,
+  italic, code, a fenced block, and a task box each land as attributes, that the
+  style is *removed* again when the syntax is deleted, that restyling preserves
+  the selection and the caret, registers no undo action, resets typing
+  attributes, follows the card's ink, and is skipped mid-composition
 - task-item parsing: both states, every list marker, an empty item, text that
-  only looks like a box, an ordered item that is never one, and the marker
-  offsets under indentation, multibyte text, and CRLF
+  only looks like a box, an ordered item that is never one, one inside a fenced
+  block, and the marker offsets under indentation, multibyte text, and CRLF
 - the checkbox toggle: that it flips one character and leaves the rest of the
   source identical, that it is its own inverse, that two identical items toggle
-  independently, and that a stale or junk offset writes nothing
+  independently, that a stale or junk offset writes nothing, and that in the live
+  view it is undoable and autosaves exactly once
+- checkbox hit mapping: that only the three marker characters are a click
+  target, that every index inside a box finds that box, and that duplicate items
+  map to their own marker
 - the resize arithmetic on both edges: direction, mirroring, clamping to the
   settings ranges and to the display, a non-finite drag distance, and that a
   resized card keeps its screen edge, its tab alignment, and the usable frame
@@ -422,10 +464,14 @@ Manual acceptance checklist:
 - An open card is compact, aligned to its tab, and clicks above and below it
   reach the app underneath.
 - With no notes edge hover shows nothing at all.
-- `미리보기` renders the note and leaves the stored source unchanged, apart from
-  a checkbox click, which flips only that item.
-- Clicking a checkbox in `미리보기` toggles it at once; two identically worded
-  items toggle independently; selecting the item's text toggles nothing.
+- The body styles Markdown live while staying editable: typing, selecting,
+  ⌘Z, and the footer's insertion controls work at every moment, and the stored
+  source is unchanged apart from what was typed.
+- Typing Korean into the body composes and commits normally, and the committed
+  text picks up its styling.
+- Clicking the `[ ]` of a task item toggles it at once; two identically worded
+  items toggle independently; clicking or selecting the item's *text* toggles
+  nothing, and neither does a click past the end of the line.
 - Dragging the card's corner grip resizes it smoothly, keeps it on its edge and
   its tab, and the size survives a relaunch.
 - Each note remembers its own card size: switching tabs switches the size.

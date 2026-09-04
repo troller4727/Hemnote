@@ -4,7 +4,8 @@ A private, Mac-only notes utility. Move the pointer to a configured screen edge
 and your note tabs appear, each one placed wherever you dragged it down that
 edge; click a tab and that note slides in from the same edge as a compact pastel
 card aligned to its tab, at whatever size you dragged that note's card to. Note
-bodies are Markdown, rendered locally, with tickable checklists in the preview.
+bodies are Markdown, styled live in an always-editable body, with checklists
+you tick right where you typed them.
 
 Everything stays on the Mac: no account, no server, no analytics, no AI or API
 dependency at runtime. SideNote requests no Accessibility, Input Monitoring, or
@@ -70,8 +71,7 @@ launch). SideNote never reads or writes the shared
 | Close it | `Escape`, click outside, or move the pointer away (unpinned only) |
 | New note | Menu bar → `새 노트` (⌘N), or card footer → `⋯` → `새 노트` |
 | Insert Markdown | Card footer: `#` heading, **B** bold, *I* italic, `</>` inline code, bullet list, checklist, link |
-| Render Markdown | Card footer → eye icon; the pencil returns to the source |
-| Tick a checklist | In `미리보기`, click the box beside a `- [ ]` item |
+| Tick a checklist | Click the `[ ]` of a `- [ ]` item, right in the body |
 | Resize the card | Drag the hatched grip at the card's lower inward corner |
 | Move one tab | Drag that tab up or down; it stays where you drop it and no other tab moves |
 | Reorder tabs | `Option`-drag a tab up or down |
@@ -168,9 +168,24 @@ every value it had and simply picks up the defaults for the new ones.
 ### Markdown
 
 A note's body is Markdown source, stored verbatim; there is nothing to migrate
-and nothing is downloaded. `편집` is a plain autosaving text editor over that
-source and `미리보기` renders it read-only, selectable and scrollable. A note
-always opens in `편집`, so typing works the moment a tab is clicked.
+and nothing is downloaded.
+
+**The body is always editable and always styled.** There is no preview pane and
+no mode switch: headings grow, bold goes bold, code goes monospaced, quotes go
+italic, and task boxes get their own plate - on the very characters you are
+typing. Typing, selecting, ⌘Z, and the footer's controls work at every moment,
+because nothing is ever read-only.
+
+Syntax markers stay visible, just pushed into the background. That is deliberate:
+the text on screen is exactly the text in the file, character for character, so
+the caret never lands somewhere other than where it looks like it landed. It is
+a live Markdown editor, not a WYSIWYG one.
+
+Live styling covers headings, bold, italic, inline code, links, unordered and
+ordered lists, task items, block quotes, fenced code blocks, and horizontal
+rules. It is derived from a pure, deterministic local model that maps the source
+to UTF-16 style spans - the same unit the text view uses, so a `🗒️` or a
+Windows `\r\n` in your note cannot shift anything by one.
 
 The footer's formatting controls insert Markdown *source*, never rich text.
 Wrapping controls (bold, italic, inline code) wrap the selection and keep it
@@ -180,21 +195,17 @@ apply to every line the selection touches and toggle off when all of them alread
 carry the marker. `link` writes `[text](url)` with the caret in the empty slot.
 Each transformation is a pure function of source plus selection.
 
-Preview covers headings, paragraphs, bold, italic, links, unordered and ordered
-lists, block quotes, inline code, fenced code blocks, and horizontal rules. Block
-structure comes from a pure local parser; inline spans come from Foundation's
-`AttributedString(markdown:)`.
-
-**Checklists tick in the preview.** An item written `- [ ] text` or `- [x] text`
-renders as a real checkbox, and clicking it flips that item immediately and
-autosaves. Only the box is a control - the item's text stays selectable, and
-ordinary bullets and every other block stay as read-only as before.
+**Checklists tick in place.** Click the `[ ]` of an item written `- [ ] text` or
+`- [x] text` and it flips immediately and autosaves. Only those three characters
+are a click target - the rest of the line is ordinary editable text, so clicking
+the words puts the caret there and double-clicking still selects a word. You can
+also just type over the marker.
 
 A tick rewrites exactly one character of your note: the one between the
 brackets. Indentation, the list marker, the spacing, and the wording all come
 back byte for byte, and two items reading the same words tick independently,
-because each checkbox is identified by where it sits in the source rather than
-by what it says.
+because each box is identified by where it sits in the source rather than by
+what it says. It goes through the ordinary editing path, so ⌘Z undoes it.
 
 ## Layout
 
@@ -206,11 +217,9 @@ by what it says.
 | `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
 | `Sources/SideNote/PanelCoordinator.swift` | Lifecycle and slide animation for the per-tab and card `NSPanel`s only |
 | `Sources/SideNote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
-| `Sources/SideNote/Markdown.swift` | Pure Markdown block parser for the preview |
+| `Sources/SideNote/Markdown.swift` | The pure UTF-16 source-to-style-span model (`MarkdownStyler`) and the one-character checkbox toggle (`MarkdownChecklist`) |
 | `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules |
-| `Sources/SideNote/Markdown.swift` (`MarkdownChecklist`) | The pure one-character checkbox toggle behind a preview tick |
-| `Sources/SideNote/MarkdownTextView.swift` | `NSTextView` body editor and the bridge that applies an insertion at the live caret |
-| `Sources/SideNote/NotePreviewView.swift` | Markdown preview, its interactive checkboxes, and the edit/preview mode state |
+| `Sources/SideNote/MarkdownTextView.swift` | The always-editable, live-styled `NSTextView` body, the span-to-attribute applier, the task-box click bridge, and the bridge that applies an insertion at the live caret |
 | `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation, including the per-note tab placements and card sizes |
 | `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
 | `Sources/SideNote/NoteTabView.swift` | One tab window's content, and the one gesture that separates a click, a tab drag, and an `Option` reorder |
@@ -222,6 +231,6 @@ by what it says.
 
 Rich text, images, iCloud sync, collaboration, accounts, and analytics are
 explicitly out of scope for the MVP. Checklists are Markdown source (`- [ ]`)
-that the preview renders as tickable boxes; there is no separate task model, no
-due dates, and no completion state outside the note's own text. Markdown is
-limited to the local editing and preview described above.
+whose box is clickable in place; there is no separate task model, no due dates,
+and no completion state outside the note's own text. Markdown is limited to the
+local live editing described above.

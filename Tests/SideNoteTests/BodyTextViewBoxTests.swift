@@ -61,7 +61,7 @@ final class BodyTextViewBoxTests: XCTestCase {
 
     func testInsertingDoesNothingWithoutAnEditor() {
         let box = BodyTextViewBox()
-        XCTAssertNil(box.insert(.bold), "the footer must be inert while the preview is showing")
+        XCTAssertNil(box.insert(.bold), "the footer must not raise before the card has an editor")
     }
 
     func testInsertingDoesNothingIntoAReadOnlyTextView() {
