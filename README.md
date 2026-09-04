@@ -4,8 +4,9 @@ A private, Mac-only notes utility. Move the pointer to a configured screen edge
 and your note tabs appear, each one placed wherever you dragged it down that
 edge; click a tab and that note slides in from the same edge as a compact pastel
 card aligned to its tab, at whatever size you dragged that note's card to. Note
-bodies are Markdown, styled live in an always-editable body, with checklists
-you tick right where you typed them.
+bodies are Markdown, styled live in an always-editable body that hides its
+markers on the lines you are not editing, with checklists you tick right where
+you typed them.
 
 Everything stays on the Mac: no account, no server, no analytics, no AI or API
 dependency at runtime. SideNote requests no Accessibility, Input Monitoring, or
@@ -171,21 +172,36 @@ A note's body is Markdown source, stored verbatim; there is nothing to migrate
 and nothing is downloaded.
 
 **The body is always editable and always styled.** There is no preview pane and
-no mode switch: headings grow, bold goes bold, code goes monospaced, quotes go
-italic, and task boxes get their own plate - on the very characters you are
-typing. Typing, selecting, ⌘Z, and the footer's controls work at every moment,
-because nothing is ever read-only.
+no mode switch: headings grow, bold goes bold, code goes monospaced, and quotes
+go italic - on the very characters you are typing. Typing, selecting, ⌘Z, and
+the footer's controls work at every moment, because nothing is ever read-only.
 
-Syntax markers stay visible, just pushed into the background. That is deliberate:
-the text on screen is exactly the text in the file, character for character, so
-the caret never lands somewhere other than where it looks like it landed. It is
-a live Markdown editor, not a WYSIWYG one.
+**It reads as a document and edits as source, one line at a time.** On the lines
+you are not on, the markers get out of the way: the `#`, the `**`, the
+backticks, the `>`, a link's brackets and URL are hidden, and a task item shows a
+drawn checkbox. Put the caret on a line - or select across it - and that line
+shows its exact raw Markdown again, ready to edit character for character. Move
+off it and the markers go back into hiding; click away from the body and the
+whole note reads as a document.
+
+Hidden is only hidden: the note file still holds every character it always did.
+A concealed marker draws nothing and takes no width, but it is still in the text,
+still in ⌘Z, and one arrow key away from being visible. Nothing is rendered into
+a second copy and nothing is migrated.
 
 Live styling covers headings, bold, italic, inline code, links, unordered and
 ordered lists, task items, block quotes, fenced code blocks, and horizontal
 rules. It is derived from a pure, deterministic local model that maps the source
 to UTF-16 style spans - the same unit the text view uses, so a `🗒️` or a
 Windows `\r\n` in your note cannot shift anything by one.
+
+**Enter continues the list.** At the end of `- [x] done` it starts `- [ ] ` - a
+fresh, unchecked item, because finishing one thing usually means starting
+another. `- milk` continues as `- `, `9. nine` as `10. `, keeping whatever
+indentation and `.`/`)` you wrote. Press Enter on an item you have not typed
+anything into and it drops the marker instead of adding another, which is how
+you leave the list. One ⌘Z takes the whole thing back, and text that only looks
+like a list because it is inside a ``` block is left exactly as typed.
 
 The footer's formatting controls insert Markdown *source*, never rich text.
 Wrapping controls (bold, italic, inline code) wrap the selection and keep it
@@ -195,9 +211,9 @@ apply to every line the selection touches and toggle off when all of them alread
 carry the marker. `link` writes `[text](url)` with the caret in the empty slot.
 Each transformation is a pure function of source plus selection.
 
-**Checklists tick in place.** Click the `[ ]` of an item written `- [ ] text` or
-`- [x] text` and it flips immediately and autosaves. Only those three characters
-are a click target - the rest of the line is ordinary editable text, so clicking
+**Checklists tick in place.** Click the checkbox of an item written `- [ ] text`
+or `- [x] text` and it flips immediately and autosaves. Only those three
+characters are a click target - the rest of the line is ordinary editable text, so clicking
 the words puts the caret there and double-clicking still selects a word. You can
 also just type over the marker.
 
@@ -217,9 +233,9 @@ what it says. It goes through the ordinary editing path, so ⌘Z undoes it.
 | `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
 | `Sources/SideNote/PanelCoordinator.swift` | Lifecycle and slide animation for the per-tab and card `NSPanel`s only |
 | `Sources/SideNote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
-| `Sources/SideNote/Markdown.swift` | The pure UTF-16 source-to-style-span model (`MarkdownStyler`) and the one-character checkbox toggle (`MarkdownChecklist`) |
-| `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules |
-| `Sources/SideNote/MarkdownTextView.swift` | The always-editable, live-styled `NSTextView` body, the span-to-attribute applier, the task-box click bridge, and the bridge that applies an insertion at the live caret |
+| `Sources/SideNote/Markdown.swift` | The pure UTF-16 source-to-style-span model (`MarkdownStyler`), the ranges preview conceals, the list item a line begins, and the one-character checkbox toggle (`MarkdownChecklist`) |
+| `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules, and the pure Enter-continues-the-list edit |
+| `Sources/SideNote/MarkdownTextView.swift` | The always-editable, live-styled `NSTextView` body: the span-to-attribute applier, the glyph suppression that conceals markers off the caret's line, the drawn checkboxes, Enter-continues-the-list, the task-box click bridge, and the bridge that applies an insertion at the live caret |
 | `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation, including the per-note tab placements and card sizes |
 | `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
 | `Sources/SideNote/NoteTabView.swift` | One tab window's content, and the one gesture that separates a click, a tab drag, and an `Option` reorder |

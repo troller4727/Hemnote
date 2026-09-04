@@ -60,6 +60,26 @@ public struct MarkdownTaskMarker: Equatable, Sendable {
     public var range: NSRange { NSRange(location: markerOffset - 1, length: 3) }
 }
 
+/// One list item's shape, in source offsets: what a line already carries in
+/// front of its text, and what the *next* item has to repeat.
+///
+/// This is what Enter continues. It is derived from the same span scan as the
+/// styling, so there is no second understanding of what a list item is.
+public struct MarkdownListItem: Equatable, Sendable {
+    /// Indentation, list marker, and - for a task item - its box and the space
+    /// after it. The item's own text starts at the end of this range.
+    public let prefix: NSRange
+    /// The prefix a following item needs: the same indentation and marker, the
+    /// next ordinal for an ordered list, and a fresh **unchecked** box for a
+    /// task item regardless of what this one's box holds.
+    public let continuation: String
+
+    public init(prefix: NSRange, continuation: String) {
+        self.prefix = prefix
+        self.continuation = continuation
+    }
+}
+
 /// Turns Markdown source into display spans over that same source.
 ///
 /// Pure and deterministic: same string in, same spans out, no locale or
@@ -96,6 +116,109 @@ public enum MarkdownStyler {
     /// the click target: the marker and nothing else on the line.
     public static func taskMarker(in source: String, containing utf16Index: Int) -> MarkdownTaskMarker? {
         taskMarkers(in: source).first { NSLocationInRange(utf16Index, $0.range) }
+    }
+
+    /// The list item the line containing `utf16Index` begins, or `nil` when that
+    /// line is not a list item at all - including when it only looks like one
+    /// because it sits inside a fenced code block.
+    public static func listItem(in source: String, lineContaining utf16Index: Int) -> MarkdownListItem? {
+        let text = source as NSString
+        guard utf16Index >= 0, utf16Index <= text.length else { return nil }
+        var start = 0
+        var end = 0
+        var contentsEnd = 0
+        text.getLineStart(
+            &start,
+            end: &end,
+            contentsEnd: &contentsEnd,
+            for: NSRange(location: utf16Index, length: 0)
+        )
+        let content = NSRange(location: start, length: contentsEnd - start)
+        guard content.length > 0 else { return nil }
+
+        var marker: NSRange?
+        var task: NSRange?
+        for span in spans(in: source) where NSIntersectionRange(span.range, content).length > 0 {
+            switch span.role {
+            // List-looking text inside a fence is code, and Enter must leave it
+            // exactly as typed.
+            case .codeBlock: return nil
+            case .listMarker where marker == nil: marker = span.range
+            case .taskMarker(_) where task == nil: task = span.range
+            default: break
+            }
+        }
+        guard let marker else { return nil }
+
+        var prefixEnd = NSMaxRange(marker)
+        if let task {
+            prefixEnd = NSMaxRange(task)
+            // GFM puts a space after the box; take it, so the next item's text
+            // starts where this one's does.
+            if prefixEnd < contentsEnd, isSpaceOrTab(text.character(at: prefixEnd)) { prefixEnd += 1 }
+        }
+
+        let indent = text.substring(with: NSRange(location: start, length: marker.location - start))
+        let continuation = indent + nextMarker(text.substring(with: marker)) + (task == nil ? "" : "[ ] ")
+        return MarkdownListItem(
+            prefix: NSRange(location: start, length: prefixEnd - start),
+            continuation: continuation
+        )
+    }
+
+    /// The marker a following item carries: an ordered one counts on, keeping
+    /// its digits' delimiter and trailing space; every other marker repeats.
+    private static func nextMarker(_ marker: String) -> String {
+        let characters = Array(marker)
+        var digits = ""
+        var index = 0
+        while index < characters.count, characters[index].isASCII, characters[index].isNumber {
+            digits.append(characters[index])
+            index += 1
+        }
+        guard !digits.isEmpty, let ordinal = Int(digits) else { return marker }
+        return "\(ordinal + 1)" + String(characters[index...])
+    }
+
+    private static func isSpaceOrTab(_ character: unichar) -> Bool {
+        character == 0x20 || character == 0x09
+    }
+
+    // MARK: - Concealment
+
+    /// The UTF-16 ranges hidden in preview presentation: every syntax marker and
+    /// link target *except* on the lines `selection` touches, which stay raw so
+    /// they can be edited as the source they are.
+    ///
+    /// Pass `nil` for `selection` - an unfocused editor - to conceal the whole
+    /// note. Nothing here rewrites a character: these are ranges the AppKit side
+    /// draws as zero-width, so every offset in them is still a source offset.
+    public static func concealedRanges(in source: String, revealing selection: NSRange?) -> [NSRange] {
+        let text = source as NSString
+        let revealed = selection.map { range -> NSRange in
+            let location = min(max(range.location, 0), text.length)
+            let length = min(max(range.length, 0), text.length - location)
+            return text.lineRange(for: NSRange(location: location, length: length))
+        }
+        return spans(in: source).filter { span in
+            switch span.role {
+            case .syntax, .linkTarget: break
+            default: return false
+            }
+            if let revealed, NSIntersectionRange(span.range, revealed).length > 0 { return false }
+            // A fence line is nothing *but* syntax, so concealing it would leave
+            // a blank line where the block's edge should be - and an unclosed
+            // fence would vanish entirely.
+            return !isWholeLineContent(span.range, in: text)
+        }.map(\.range)
+    }
+
+    private static func isWholeLineContent(_ range: NSRange, in text: NSString) -> Bool {
+        var start = 0
+        var end = 0
+        var contentsEnd = 0
+        text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: range.location, length: 0))
+        return range.location == start && NSMaxRange(range) == contentsEnd
     }
 
     // MARK: - The scan

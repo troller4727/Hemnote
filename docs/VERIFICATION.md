@@ -7,7 +7,9 @@ XcodeGen 2.46.0. Branch `macos-hover-notes`, then
 tab-click toggle, and the evenly rounded card, then
 `sidenote-checklists-resize-claude` for tickable preview checklists and the
 per-note resizable card, then `sidenote-live-markdown-claude` for the
-always-editable live Markdown body that replaced the preview pane.
+always-editable live Markdown body that replaced the preview pane, then
+`sidenote-obisidian-enter-claude` for the Obsidian-style conceal/reveal preview
+and Enter-continues-the-list.
 
 ## Automated — completed
 
@@ -17,7 +19,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | Passed — 387 tests discovered, 386 passed, 1 foreground-only AppKit test skipped, 0 failures (343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | Passed — 457 tests discovered, 456 passed, 1 foreground-only AppKit test skipped, 0 failures (387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -33,7 +35,11 @@ All commands run from a clean checkout of this worktree.
 | The tab label is derived, not a stored truncation | `NoteTabTitleTests` | 6 |
 | One window per tab for zero/one/many notes, the default layout's top anchor, and the spread that replaced the scrolling cap | `PanelGeometryTests` | `testNoNotesMeansNothingToPeekAt`, `testOneNotePeeksAtExactlyOneTab`, `testATabWindowIsExactlyOneTab`, `testTheDefaultLayoutIsTheOldStackedRail`, `testMoreNotesThanFitSpreadInsteadOfPilingUp`, `testEveryDefaultTabStaysInsideTheUsableBox`, `testPeekingMirrorsAcrossSides` |
 | The pure UTF-16 source-to-style-span model, its ordering, precedence, malformed input, and Unicode/CRLF offsets | `MarkdownStyleTests` | 57 |
-| The live text view: attributes land, style is removed again, selection/caret/undo/typing attributes survive, composition is skipped, and a box toggles once | `LiveMarkdownTextViewTests` | 21 |
+| The live text view: attributes land, style is removed again, selection/caret/undo/typing attributes survive, composition is skipped, and a box toggles once | `LiveMarkdownTextViewTests` | 39 |
+| Which ranges preview conceals, as a pure function of source plus selection | `MarkdownConcealmentTests` | 21 |
+| Enter continues or leaves a list, as a pure function of source plus caret | `MarkdownListContinuationTests` | 31 |
+| Concealment in the live view: `.null` glyphs, zero width, the source unchanged, the caret line raw, focus loss, the drawn checkbox geometry, and an unmoved click target | `LiveMarkdownTextViewTests` | `testAMarkerOffTheEditedLineIsConcealedButStillInTheSource`, `testTheCaretLineShowsItsRawMarkdownAgain`, `testMovingTheCaretHandsTheSourceToTheNewLine`, `testLosingFocusPutsTheWholeNoteBackIntoPreview`, `testConcealmentSurvivesEditingWithoutTouchingTheSource`, `testAConcealedMarkerGeneratesANullGlyph`, `testAConcealedMarkerTakesNoWidth`, `testTheDrawnCheckboxIsASquareCentredOnItsMarker`, `testANarrowMarkerRectStillProducesASaneBox`, `testTheClickTargetIsTheSameConcealedOrRevealed`, `testATaskBoxInPreviewStepsAsideForItsDrawnCheckbox`, `testATaskMarkerOnTheEditedLineIsGivenItsOwnPlate` |
+| Enter in the live view: one undo step, one autosave, read-only refusal, and native behavior otherwise | `LiveMarkdownTextViewTests` | `testEnterAfterATaskItemStartsAFreshUncheckedOne`, `testEnterOnAnEmptyItemLeavesTheList`, `testEnterInPlainProseIsAnOrdinaryNewline`, `testEnterOverASelectionKeepsNativeBehavior`, `testEnterIsRefusedOnAReadOnlyView`, `testAContinuedItemIsOneStepOfUndo`, `testAContinuedItemAutosavesExactlyOnce` |
 | The body editor survives a tab switch instead of being rebuilt, and occupies a nonzero visible area | `NoteEditorFocusTests` | 1 |
 | Switching side while peeking and while a note is open | `PanelStateMachineTests` | `testSwitchingSideWhilePeeking…`, `…WhileANoteIsOpen…`, `…WhilePinned…`, `…WhileHidden…` |
 | Reveal/hide delay cancellation and pinned behavior | `PanelStateMachineTests` | `testLeavingBeforeTheDelayCancelsTheReveal`, `testReentryCancelsThePendingHide`, `testReenteringTheTriggerZoneAlsoCancels…`, `testPinnedPanelSurvivesThePointerLeaving`, `testSelectingANoteDisarmsAPendingReveal` |
@@ -55,17 +61,18 @@ All commands run from a clean checkout of this worktree.
 Suite totals: `AppSettingsTests` 29, `AppSettingsCardSizeTests` 9,
 `BodyTextViewBoxTests` 7, `CardResizeTests` 12,
 `ClickClassifierTests` 10, `EdgeMonitorTests` 19,
-`LiveMarkdownTextViewTests` 21, `MarkdownChecklistTests` 15,
-`MarkdownEditingTests` 20, `MarkdownStyleTests` 57,
+`LiveMarkdownTextViewTests` 39, `MarkdownChecklistTests` 15,
+`MarkdownConcealmentTests` 21, `MarkdownEditingTests` 20,
+`MarkdownListContinuationTests` 31, `MarkdownStyleTests` 57,
 `MarkdownTextViewCoordinatorTests` 1, `NoteEditorFocusTests` 1,
 `NoteCardShapeTests` 1, `NoteStoreTests` 17, `NoteTabTitleTests` 6, `PanelCardGeometryTests` 23,
 `PanelGeometryTests` 26, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
 `PresentationFenceTests` 5, `SideNoteControllerCardSizeTests` 9,
 `SideNoteControllerTabPlacementTests` 3,
-`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 387, up from 343
-before the live Markdown body, 294 before preview checklists and the resizable
-card, 257 before independent tab placement, 226 before the draggable rail
-placement, and 173 before the compact-card change.
+`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 457, up from 387
+before conceal/reveal and Enter, 343 before the live Markdown body, 294 before
+preview checklists and the resizable card, 257 before independent tab placement,
+226 before the draggable rail placement, and 173 before the compact-card change.
 
 `MarkdownParserTests` (24) and `NoteEditorModeTests` (6) are gone with the code
 they covered: the block parser and the `편집` / `미리보기` mode state no longer
@@ -873,3 +880,115 @@ the source/build folders were moved recoverably to
 | 56 | The footer controls work at every moment | **Not run — new** | With a selection, press each footer button. Each inserts source, keeps the caret/selection where `MarkdownEditingTests` says it should be, and the result restyles immediately. No button is ever disabled. |
 | 57 | A tab click still accepts typing immediately | **Partly passed by Codex** | The card opened with `note-body-editor` already focused and accepted typing without an extra body click. Switching between two tabs remains a physical runtime check; reuse across the switch is covered by `NoteEditorFocusTests`. |
 | 58 | A pasted Windows note is not skewed | **Not run — new** | Paste text with CRLF line endings containing task items. Boxes must sit on their own items and toggle the right one. |
+
+## Obsidian-style live preview and Enter continuation
+
+Branch `sidenote-obisidian-enter-claude`, based on `da9f903`. Two user-visible
+changes on top of the always-editable live Markdown body: markers now hide on
+the lines you are not editing, and `Return` continues a list.
+
+The previous spec, README, and this document all said the opposite — that
+markers stay visible because hiding them "is what makes a live editor fragile".
+That wording was written before the user asked for the Obsidian behavior and is
+now superseded; the sections above it are kept as the dated record they are.
+The property it was protecting is kept in full, by a different mechanism: the
+text storage still holds every character, so a caret offset is still a source
+offset. Only the *glyph* is suppressed.
+
+### Design decisions
+
+- **Concealment is glyph generation, not editing.** `LiveMarkdownTextView` is
+  its own `NSLayoutManagerDelegate` and returns `NSGlyphProperty.null` for the
+  concealed character indexes. A `.null` glyph draws nothing and takes no width,
+  and the character behind it is untouched — so `Note.body` stays verbatim, ⌘Z
+  is unaffected, the selection maps onto the bytes it always did, and there is
+  still no second model and no migration. Both halves are asserted:
+  `testAConcealedMarkerGeneratesANullGlyph` reads the glyph property back out of
+  a laid-out document, and `testAConcealedMarkerTakesNoWidth` measures the line.
+- **What is concealed is a pure function.** `MarkdownStyler.concealedRanges(in:
+  revealing:)` takes the source and the selection and returns UTF-16 ranges —
+  the `.syntax` and `.linkTarget` spans the existing scan already produces,
+  minus every line the selection touches. No second parser, no new role, no
+  schema change, no dependency, no network, no new permission.
+- **A fence line is never concealed.** It is nothing but syntax, so concealing
+  it would leave a blank line where the block's edge is, and an unclosed fence
+  would vanish mid-typing. Implemented as "a syntax span that is a whole line's
+  content stays visible", which also leaves a bare `#` on its own line alone.
+- **The reveal unit is the line, and focus gates it.** `revealsCaretLine` is set
+  by `becomeFirstResponder` / `resignFirstResponder`, and
+  `setSelectedRanges(_:affinity:stillSelecting:)` restyles only when the
+  *revealed line* changes — so ordinary typing within one line does not take the
+  whole-document path any more often than it already did.
+- **The checkbox is drawn, not substituted.** An `NSTextAttachment` would mean
+  putting a `U+FFFC` in the text, which is exactly the source rewrite this
+  design refuses. Instead the three characters keep their monospaced width and
+  are painted `NSColor.clear`, and `draw(_:)` strokes a rounded square over the
+  glyph rect they occupy — filled with a tick when checked. Because the
+  characters are still laid out, the click target is unchanged: the same three
+  characters, through the same `MarkdownStyler.taskMarker(in:containing:)` guard
+  and the same one-character `MarkdownChecklist.toggle`. Asserted by
+  `testTheClickTargetIsTheSameConcealedOrRevealed`.
+- **On the edited line the box is source again.** It gets its tinted plate back
+  and shows `[x]`, so the line reads and edits as the Markdown it is.
+- **Enter's rule is pure too.** `MarkdownEditing.listContinuation(in:selection:)`
+  returns a `MarkdownTextEdit` or `nil`, and `nil` means "do exactly what AppKit
+  does". It reuses `MarkdownStyler.listItem(in:lineContaining:)`, which reads the
+  same spans the styling does — so what counts as a list item, and what counts as
+  list-looking text inside a fence, has one definition.
+- **A checked item continues unchecked.** Finishing one thing usually means
+  starting an unfinished one; repeating `[x]` would be actively wrong.
+- **The Enter edit goes through `shouldChangeText` / `didChangeText`.** One step
+  of ⌘Z, one autosave, through the same notification typing uses. Asserted
+  rather than assumed.
+- **Enter declines more than it accepts.** A selection, a caret inside the
+  marker, prose, headings, quotes, rules, and anything inside a fence all fall
+  through to `super.insertNewline`, as does Enter while an input method is
+  composing.
+- **`concealed` is `nonisolated(unsafe)`.** `NSLayoutManagerDelegate` carries no
+  main-actor annotation, so the conformance cannot be `@MainActor`. The set is
+  written from `conceal(_:)` on the main actor and read during a text view's
+  layout pass, which is also the main thread; the marking is a note about the
+  protocol, not about the threading.
+- **`draw(_:)` re-derives the task markers on every draw.** Same trade as the
+  whole-document restyle: a note body is a few kilobytes.
+
+### Manual acceptance checklist — new rows
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 59 | Markers hide on the lines you are not editing | **Not run — new** | Type a heading, `**bold**`, a link, and a `>` quote, then click onto another line. The `#`, `**`, `[`/`](`/`)`, URL, and `>` must disappear while the text stays, and the line must not reflow anything but those characters. |
+| 60 | The caret's line shows raw Markdown again | **Not run — new** | Click into the heading. `# ` reappears on that line only, ⌫ deletes the `#` it looks like it deletes, and every other line stays hidden. |
+| 61 | A selection reveals every line it crosses | **Not run — new** | Drag a selection across three styled lines. All three show their raw source; lines outside the selection do not. |
+| 62 | Losing focus puts the whole note into preview | **Not run — new** | Click the note title field. The body's markers all hide, including the line the caret was on. |
+| 63 | A task item shows a real checkbox | **Not run — new** | With the caret elsewhere, `- [ ] milk` shows an empty square and `- [x] milk` a filled one with a tick. Clicking the square toggles it and the square redraws at once. |
+| 64 | Clicking the item's words still just places the caret | **Not run — new** | Click and drag across a task item's text with the box concealed. The selection moves; the box does not change. |
+| 65 | Enter after a checked task starts a fresh unchecked one | **Not run — new** | At the end of `- [x] done` press Return. The new line reads `- [ ] ` with the caret after it. One ⌘Z removes the whole thing. |
+| 66 | Enter counts an ordered list on | **Not run — new** | At the end of `9. nine` press Return; the new line is `10. `. Repeat with `3) three` → `4) `. |
+| 67 | Enter on an empty item leaves the list | **Not run — new** | Press Return twice at the end of `- milk`. The second press clears the `- ` and leaves an empty line, and does not add a third bullet. |
+| 68 | Enter inside a fenced block is a plain newline | **Not run — new** | Inside ``` fences, type `- milk` and press Return. No marker is inserted. |
+| 69 | Hangul composition is unaffected by Enter and by concealment | **Not run — new** | Compose Korean at the end of a `- ` item. The composition commits normally, Return then continues the item, and the markers on other lines stay hidden throughout. |
+
+### Not runtime-verified
+
+Every claim above about the *pure* model and about the text view's own state is
+covered by the 457-test run, including the glyph-level checks that a concealed
+marker really produces a `.null` glyph and really loses its width. What the
+automated run cannot see:
+
+- **The drawn checkbox has never been looked at.** `draw(_:)` is not exercised
+  by any test; only its geometry helper (`checkboxRect(in:)`) is. Rows 63 and 64
+  are the check that it is drawn in the right place, at a sane size, in both
+  appearances and at every card colour.
+- **`becomeFirstResponder` / `resignFirstResponder` are not driven in tests.**
+  The tests set `revealsCaretLine` directly. Whether the panel's focus changes
+  actually flip it — in particular on a tab switch, where the text view is
+  deliberately reused — is row 62 and row 57.
+- **Reflow while typing is unmeasured.** Concealing changes line widths, so a
+  line can rewrap as the caret leaves it. Nothing asserts that this is not
+  visually jarring.
+- **IME behavior with concealment is reasoned, not observed.** The restyle is
+  still skipped mid-composition, so the concealed set does not change under a
+  live composition; row 69 is the check.
+- **No physical keyboard Enter has been pressed.** The Enter tests call
+  `insertNewline(_:)` directly, which is what AppKit's key handling calls, but
+  the key path itself is rows 65–68.

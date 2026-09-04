@@ -40,17 +40,39 @@ final class BodyTextViewBox {
     }
 }
 
-/// An always-editable `NSTextView` that styles its own Markdown source in place.
+/// An always-editable `NSTextView` that styles its own Markdown source in place,
+/// Obsidian-style: the line being edited shows its raw Markdown, every other
+/// line hides the markers and draws its task boxes as checkboxes.
 ///
-/// There is no preview pane and no rendered copy: the text on screen *is* the
-/// verbatim source, and every heading, emphasis, list, and box is a display
-/// attribute laid over the characters the user typed. Nothing here inserts,
-/// removes, or resizes a character, so a caret offset is a source offset at
-/// every moment.
+/// There is no preview pane and no rendered copy. The text storage is always the
+/// verbatim source - concealment suppresses a *glyph*, it never removes a
+/// character - so a caret offset is a source offset at every moment, and a
+/// concealed marker is one arrow key away from being visible again.
 final class LiveMarkdownTextView: NSTextView {
     /// Ink the card paints its text with. Restyling reads it, so a colour change
     /// carries through the whole document.
     var markdownInk: NSColor = .labelColor
+
+    /// Whether the caret's line shows raw Markdown. True while the editor is
+    /// first responder; losing focus puts the whole note into preview, so a card
+    /// at rest reads as a document rather than as source.
+    var revealsCaretLine = false {
+        didSet { if revealsCaretLine != oldValue { restyleMarkdown() } }
+    }
+
+    /// UTF-16 indexes whose glyphs are suppressed.
+    ///
+    /// `nonisolated(unsafe)` only because `NSLayoutManagerDelegate` carries no
+    /// main-actor annotation: this is written from `conceal(_:)` on the main
+    /// actor and read during a text view's layout pass, which is also the main
+    /// thread.
+    private nonisolated(unsafe) var concealed: Set<Int> = []
+
+    /// The line whose source is currently revealed, or `nil` when the whole note
+    /// is in preview.
+    private var revealedRange: NSRange? {
+        revealsCaretLine ? selectedRange() : nil
+    }
 
     /// Re-derives the styling for the whole document.
     ///
@@ -62,17 +84,22 @@ final class LiveMarkdownTextView: NSTextView {
     /// few kilobytes; narrow it to the edited paragraph if that stops holding.
     func restyleMarkdown() {
         guard let storage = textStorage else { return }
+        // Set once here rather than in an initializer: every construction path -
+        // the representable's and the tests' - goes through a first restyle.
+        if layoutManager?.delegate !== self { layoutManager?.delegate = self }
         // Never rewrite attributes mid-composition: a Hangul (or any IME)
         // composition lives in the text as marked text carrying its own
         // underline attributes, and replacing them cancels the composition. The
         // commit posts another change, which is where the styling lands.
         guard !hasMarkedText() else { return }
 
+        let revealed = revealedRange
         let selection = selectedRanges
         storage.beginEditing()
-        MarkdownStyleApplier.apply(to: storage, ink: markdownInk)
+        MarkdownStyleApplier.apply(to: storage, ink: markdownInk, revealing: revealed)
         storage.endEditing()
         if selectedRanges != selection { selectedRanges = selection }
+        conceal(MarkdownStyler.concealedRanges(in: storage.string, revealing: revealed))
         // Typing always starts plain; the next restyle gives the new characters
         // whatever role they earned. Without this the caret inherits the
         // heading font it was left sitting in.
@@ -129,6 +156,184 @@ final class LiveMarkdownTextView: NSTextView {
         didChangeText()
         return true
     }
+
+    // MARK: - Enter continues the list
+
+    /// Enter inside a list item starts the next one instead of an empty line,
+    /// and Enter on an empty item leaves the list.
+    ///
+    /// The edit goes through `shouldChangeText`/`didChangeText` exactly as a
+    /// keystroke does, so it is one step of ⌘Z and one autosave. Everything the
+    /// pure model declines - a selection, plain prose, a fenced block, a caret
+    /// inside the marker - falls through to AppKit untouched.
+    override func insertNewline(_ sender: Any?) {
+        guard isEditable, !hasMarkedText(),
+              let edit = MarkdownEditing.listContinuation(in: string, selection: selectedRange()),
+              shouldChangeText(in: edit.range, replacementString: edit.replacement) else {
+            super.insertNewline(sender)
+            return
+        }
+        // Inside the same change transaction, so undo restores the selection
+        // that was current when the change ended.
+        textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
+        setSelectedRange(edit.selection)
+        didChangeText()
+    }
+
+    // MARK: - Which line shows its source
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { revealsCaretLine = true }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { revealsCaretLine = false }
+        return resigned
+    }
+
+    /// Moving the caret onto another line hands the source back to that line and
+    /// takes it from the old one. Restyling only when the *line* changes keeps
+    /// ordinary typing off the whole-document path.
+    override func setSelectedRanges(
+        _ ranges: [NSValue],
+        affinity: NSSelectionAffinity,
+        stillSelecting: Bool
+    ) {
+        let before = revealedLine()
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        if revealedLine() != before { restyleMarkdown() }
+    }
+
+    private func revealedLine() -> NSRange? {
+        guard let revealedRange, let storage = textStorage else { return nil }
+        let length = storage.length
+        let location = min(max(revealedRange.location, 0), length)
+        return (storage.string as NSString).lineRange(
+            for: NSRange(location: location, length: min(revealedRange.length, length - location))
+        )
+    }
+
+    // MARK: - Concealment
+
+    /// Suppresses the glyphs for `ranges` and lays the document out again, if
+    /// that is not already what is on screen.
+    private func conceal(_ ranges: [NSRange]) {
+        var next: Set<Int> = []
+        for range in ranges {
+            for index in range.location..<NSMaxRange(range) { next.insert(index) }
+        }
+        guard next != concealed else { return }
+        concealed = next
+        guard let layoutManager, let storage = textStorage else { return }
+        let all = NSRange(location: 0, length: storage.length)
+        layoutManager.invalidateGlyphs(forCharacterRange: all, changeInLength: 0, actualCharacterRange: nil)
+        layoutManager.invalidateLayout(forCharacterRange: all, actualCharacterRange: nil)
+        needsDisplay = true
+    }
+
+    /// Whether the character at `utf16Index` is hidden right now. The character
+    /// is still there - this is only what the layout draws.
+    nonisolated func isConcealed(at utf16Index: Int) -> Bool {
+        concealed.contains(utf16Index)
+    }
+
+    // MARK: - Drawn checkboxes
+
+    /// Paints a checkbox over every task box that is not currently revealed.
+    ///
+    /// The three source characters keep their full width and are simply drawn in
+    /// a clear ink, so the box sits exactly where `[ ]` sits and the existing
+    /// click target - those same three characters - needs no adjustment.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let layoutManager, let textContainer else { return }
+        let revealed = revealedLine()
+        let origin = textContainerOrigin
+        for marker in MarkdownStyler.taskMarkers(in: string) {
+            if let revealed, NSIntersectionRange(marker.range, revealed).length > 0 { continue }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: marker.range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { continue }
+            var bounds = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+            bounds.origin.x += origin.x
+            bounds.origin.y += origin.y
+            guard bounds.intersects(dirtyRect) else { continue }
+            Self.drawCheckbox(in: Self.checkboxRect(in: bounds), isChecked: marker.isChecked, ink: markdownInk)
+        }
+    }
+
+    /// The square the checkbox is drawn in: centred in the three characters it
+    /// replaces, and never wider or taller than they are.
+    static func checkboxRect(in bounds: NSRect) -> NSRect {
+        let side = max(min(bounds.height * 0.78, bounds.width), 0)
+        return NSRect(
+            x: bounds.midX - side / 2,
+            y: bounds.midY - side / 2,
+            width: side,
+            height: side
+        )
+    }
+
+    private static func drawCheckbox(in rect: NSRect, isChecked: Bool, ink: NSColor) {
+        guard rect.width > 2, rect.height > 2 else { return }
+        let box = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), xRadius: 3, yRadius: 3)
+        box.lineWidth = 1.5
+        if isChecked {
+            ink.withAlphaComponent(0.85).setFill()
+            box.fill()
+            let tick = NSBezierPath()
+            tick.move(to: NSPoint(x: rect.minX + rect.width * 0.26, y: rect.midY))
+            tick.line(to: NSPoint(x: rect.minX + rect.width * 0.44, y: rect.minY + rect.height * 0.3))
+            tick.line(to: NSPoint(x: rect.minX + rect.width * 0.76, y: rect.minY + rect.height * 0.68))
+            tick.lineWidth = 1.6
+            tick.lineCapStyle = .round
+            tick.lineJoinStyle = .round
+            NSColor.textBackgroundColor.setStroke()
+            tick.stroke()
+        } else {
+            ink.withAlphaComponent(0.5).setStroke()
+            box.stroke()
+        }
+    }
+}
+
+/// Concealment, at the only layer that can hide a character without deleting it:
+/// glyph generation. A `.null` glyph draws nothing and takes no width, and the
+/// character behind it is untouched - so the source, the selection, and every
+/// offset stay exactly what they were.
+extension LiveMarkdownTextView: NSLayoutManagerDelegate {
+    /// `nonisolated` only because `NSLayoutManagerDelegate` is not annotated for
+    /// the main actor. Glyph generation for a text view runs on the main thread
+    /// during layout, which is what `assumeIsolated` asserts.
+    nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+        properties: UnsafePointer<NSLayoutManager.GlyphProperty>,
+        characterIndexes: UnsafePointer<Int>,
+        font: NSFont,
+        forGlyphRange glyphRange: NSRange
+    ) -> Int {
+        guard !concealed.isEmpty else { return 0 }
+        var updated = Array(UnsafeBufferPointer(start: properties, count: glyphRange.length))
+        var changed = false
+        for offset in 0..<glyphRange.length where concealed.contains(characterIndexes[offset]) {
+            updated[offset] = .null
+            changed = true
+        }
+        // Returning 0 leaves AppKit's own glyphs in place, which is what every
+        // run with nothing concealed in it wants.
+        guard changed else { return 0 }
+        layoutManager.setGlyphs(
+            glyphs,
+            properties: &updated,
+            characterIndexes: characterIndexes,
+            font: font,
+            forGlyphRange: glyphRange
+        )
+        return glyphRange.length
+    }
 }
 
 /// Maps a pure `MarkdownStyleSpan` onto AppKit text attributes.
@@ -145,14 +350,26 @@ enum MarkdownStyleApplier {
 
     /// Resets `storage` to the plain source look and layers every span on top,
     /// in the outermost-first order `MarkdownStyler` guarantees.
-    static func apply(to storage: NSTextStorage, ink: NSColor) {
+    ///
+    /// `revealing` is the selection whose lines show raw Markdown, or `nil` for a
+    /// note wholly in preview. It changes one thing: a task box on a revealed
+    /// line keeps its `[x]` plate, and everywhere else the three characters are
+    /// painted clear so the drawn checkbox stands in their place.
+    static func apply(to storage: NSTextStorage, ink: NSColor, revealing: NSRange? = nil) {
         let all = NSRange(location: 0, length: storage.length)
         guard all.length > 0 else { return }
+        let revealed = revealing.map { range -> NSRange in
+            let location = min(max(range.location, 0), all.length)
+            return (storage.string as NSString).lineRange(
+                for: NSRange(location: location, length: min(max(range.length, 0), all.length - location))
+            )
+        }
         storage.setAttributes(baseAttributes(ink: ink), range: all)
         for span in MarkdownStyler.spans(in: storage.string) {
             let range = NSIntersectionRange(span.range, all)
             guard range.length > 0 else { continue }
-            apply(span.role, to: storage, range: range, ink: ink)
+            let isRevealed = revealed.map { NSIntersectionRange(range, $0).length > 0 } ?? false
+            apply(span.role, to: storage, range: range, ink: ink, isRevealed: isRevealed)
         }
     }
 
@@ -160,7 +377,8 @@ enum MarkdownStyleApplier {
         _ role: MarkdownStyleRole,
         to storage: NSTextStorage,
         range: NSRange,
-        ink: NSColor
+        ink: NSColor,
+        isRevealed: Bool
     ) {
         switch role {
         case .heading(let level):
@@ -196,12 +414,20 @@ enum MarkdownStyleApplier {
             storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.55), range: range)
 
         case .taskMarker:
-            // The one clickable run in the body, so it has to read as a target:
-            // monospaced, bold, and sitting on a tinted plate.
+            // Monospaced either way, so the box holds the same three characters'
+            // width whichever presentation the line is in.
             monospace(storage, range: range)
             addTrait(.bold, to: storage, range: range)
-            storage.addAttribute(.foregroundColor, value: ink, range: range)
-            storage.addAttribute(.backgroundColor, value: ink.withAlphaComponent(0.16), range: range)
+            if isRevealed {
+                // Editing the line: it is source again, and the one clickable
+                // run has to read as a target - a tinted plate.
+                storage.addAttribute(.foregroundColor, value: ink, range: range)
+                storage.addAttribute(.backgroundColor, value: ink.withAlphaComponent(0.16), range: range)
+            } else {
+                // Preview: the characters step aside and the view draws a
+                // checkbox over exactly the space they were holding.
+                storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+            }
 
         case .link:
             // Deliberately not `.link`: that attribute makes AppKit treat the

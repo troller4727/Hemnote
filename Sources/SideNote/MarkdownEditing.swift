@@ -111,6 +111,51 @@ public enum MarkdownEditing {
         return (updated, edit.selection)
     }
 
+    /// The edit Enter performs at `selection`, or `nil` when Enter should do
+    /// exactly what it always does.
+    ///
+    /// Continuing a list is the whole of it: a new item repeats this one's
+    /// indentation and marker, counts an ordered list on, and always opens a
+    /// **fresh unchecked** box - finishing a checked item starts an unfinished
+    /// one. An item with no text is not worth continuing, so Enter there drops
+    /// the marker instead and leaves the list.
+    ///
+    /// Pure: `text` is read, never written. The caller applies the result
+    /// through the normal text-input path so it costs one undo step and one
+    /// autosave.
+    public static func listContinuation(in text: String, selection: NSRange) -> MarkdownTextEdit? {
+        // A selection replaced by a newline is ordinary editing, and so is a
+        // caret sitting inside the marker itself.
+        guard selection.length == 0 else { return nil }
+        let source = text as NSString
+        let caret = min(max(selection.location, 0), source.length)
+        guard let item = MarkdownStyler.listItem(in: text, lineContaining: caret) else { return nil }
+
+        var start = 0
+        var end = 0
+        var contentsEnd = 0
+        source.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: caret, length: 0))
+        let itemStart = NSMaxRange(item.prefix)
+        guard caret >= itemStart else { return nil }
+
+        let body = source.substring(with: NSRange(location: itemStart, length: contentsEnd - itemStart))
+        guard !body.trimmingCharacters(in: .whitespaces).isEmpty else {
+            let line = NSRange(location: start, length: contentsEnd - start)
+            return MarkdownTextEdit(
+                range: line,
+                replacement: "",
+                selection: NSRange(location: start, length: 0)
+            )
+        }
+
+        let replacement = "\n" + item.continuation
+        return MarkdownTextEdit(
+            range: NSRange(location: caret, length: 0),
+            replacement: replacement,
+            selection: NSRange(location: caret + (replacement as NSString).length, length: 0)
+        )
+    }
+
     // MARK: - Insertions
 
     /// Wraps the selection in `marker`, or unwraps it when it is already

@@ -90,8 +90,30 @@ final class LiveMarkdownTextViewTests: XCTestCase {
         XCTAssertTrue(traits(textView, at: 5).contains(.bold), "code inside bold must stay bold")
     }
 
-    func testATaskMarkerIsGivenItsOwnPlate() throws {
+    /// In preview the three characters hand their space to the drawn checkbox:
+    /// they keep their monospaced width and are painted clear.
+    func testATaskBoxInPreviewStepsAsideForItsDrawnCheckbox() throws {
         let textView = makeTextView("- [ ] milk")
+        XCTAssertEqual(
+            textView.textStorage?.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor,
+            NSColor.clear
+        )
+        XCTAssertNil(textView.textStorage?.attribute(.backgroundColor, at: 3, effectiveRange: nil))
+        XCTAssertTrue(try XCTUnwrap(font(textView, at: 3)).fontName.lowercased().contains("mono"))
+        XCTAssertNotEqual(
+            textView.textStorage?.attribute(.foregroundColor, at: 7, effectiveRange: nil) as? NSColor,
+            NSColor.clear,
+            "the item's own text is never hidden"
+        )
+    }
+
+    /// On the line being edited the box is source again, so it gets back the
+    /// plate that says it is the one clickable run.
+    func testATaskMarkerOnTheEditedLineIsGivenItsOwnPlate() throws {
+        let textView = makeTextView("- [ ] milk")
+        textView.revealsCaretLine = true
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+
         let plate = textView.textStorage?.attribute(.backgroundColor, at: 3, effectiveRange: nil) as? NSColor
         XCTAssertNotNil(plate, "the one clickable run has to read as a target")
         XCTAssertNil(textView.textStorage?.attribute(.backgroundColor, at: 7, effectiveRange: nil))
@@ -241,6 +263,194 @@ final class LiveMarkdownTextViewTests: XCTestCase {
         let textView = makeTextView("plain text here")
         XCTAssertFalse(clickMarker(in: textView, at: 3))
         XCTAssertEqual(textView.string, "plain text here")
+    }
+
+    // MARK: - Conceal and reveal
+
+    func testAMarkerOffTheEditedLineIsConcealedButStillInTheSource() {
+        let textView = makeTextView("# Title\n- milk")
+        XCTAssertTrue(textView.isConcealed(at: 0), "the # is hidden while the note reads as a document")
+        XCTAssertFalse(textView.isConcealed(at: 2), "the heading's text is not")
+        XCTAssertEqual(textView.string, "# Title\n- milk", "concealment removes a glyph, never a character")
+    }
+
+    func testTheCaretLineShowsItsRawMarkdownAgain() {
+        let textView = makeTextView("# Title\n**bold**")
+        textView.revealsCaretLine = true
+        textView.setSelectedRange(NSRange(location: 10, length: 0))
+        XCTAssertFalse(textView.isConcealed(at: 8), "the line being edited is source")
+        XCTAssertTrue(textView.isConcealed(at: 0), "every other line stays in preview")
+    }
+
+    func testMovingTheCaretHandsTheSourceToTheNewLine() {
+        let textView = makeTextView("# Title\n**bold**")
+        textView.revealsCaretLine = true
+        textView.setSelectedRange(NSRange(location: 10, length: 0))
+        textView.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertFalse(textView.isConcealed(at: 0))
+        XCTAssertTrue(textView.isConcealed(at: 8))
+    }
+
+    func testLosingFocusPutsTheWholeNoteBackIntoPreview() {
+        let textView = makeTextView("# Title")
+        textView.revealsCaretLine = true
+        textView.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertFalse(textView.isConcealed(at: 0))
+
+        textView.revealsCaretLine = false
+
+        XCTAssertTrue(textView.isConcealed(at: 0))
+        XCTAssertEqual(textView.string, "# Title")
+    }
+
+    func testConcealmentSurvivesEditingWithoutTouchingTheSource() {
+        let textView = makeTextView("# Title")
+        textView.textStorage?.replaceCharacters(in: NSRange(location: 7, length: 0), with: "\n**b**")
+        textView.restyleMarkdown()
+        XCTAssertEqual(textView.string, "# Title\n**b**")
+        XCTAssertTrue(textView.isConcealed(at: 8))
+        XCTAssertFalse(textView.isConcealed(at: 10))
+    }
+
+    /// The mechanism itself: a concealed character generates a `.null` glyph,
+    /// which is what makes it take no width without being deleted.
+    func testAConcealedMarkerGeneratesANullGlyph() throws {
+        let textView = makeTextView("# Title")
+        let layoutManager = try XCTUnwrap(textView.layoutManager)
+        layoutManager.ensureLayout(for: try XCTUnwrap(textView.textContainer))
+
+        XCTAssertEqual(layoutManager.propertyForGlyph(at: layoutManager.glyphIndexForCharacter(at: 0)), .null)
+        XCTAssertNotEqual(layoutManager.propertyForGlyph(at: layoutManager.glyphIndexForCharacter(at: 2)), .null)
+    }
+
+    /// And that the hidden marker really is hidden: the line lays out no wider
+    /// than the same heading without its hashes.
+    func testAConcealedMarkerTakesNoWidth() throws {
+        // A link label is underlined but keeps the base font, so the only width
+        // the layout can lose is the brackets and the URL - which is all of it.
+        let concealedWidth = try laidOutWidth(of: "[label](https://x.test)", revealing: false)
+        let revealedWidth = try laidOutWidth(of: "[label](https://x.test)", revealing: true)
+        XCTAssertLessThan(concealedWidth, revealedWidth, "the brackets and URL stop occupying the line")
+        XCTAssertEqual(concealedWidth, try laidOutWidth(of: "label", revealing: false), accuracy: 0.5)
+    }
+
+    private func laidOutWidth(of source: String, revealing: Bool) throws -> CGFloat {
+        let textView = makeTextView(source)
+        if revealing {
+            textView.revealsCaretLine = true
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+        }
+        let layoutManager = try XCTUnwrap(textView.layoutManager)
+        let container = try XCTUnwrap(textView.textContainer)
+        layoutManager.ensureLayout(for: container)
+        return layoutManager.boundingRect(
+            forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs),
+            in: container
+        ).width
+    }
+
+    /// The checkbox is drawn over the three characters it stands for, so the
+    /// square has to fit inside them and sit in their middle.
+    func testTheDrawnCheckboxIsASquareCentredOnItsMarker() {
+        let bounds = NSRect(x: 10, y: 20, width: 24, height: 16)
+        let box = LiveMarkdownTextView.checkboxRect(in: bounds)
+        XCTAssertEqual(box.width, box.height, accuracy: 0.001, "a checkbox is square")
+        XCTAssertEqual(box.midX, bounds.midX, accuracy: 0.001)
+        XCTAssertEqual(box.midY, bounds.midY, accuracy: 0.001)
+        XCTAssertTrue(bounds.contains(box), "it never spills onto the item's text")
+    }
+
+    func testANarrowMarkerRectStillProducesASaneBox() {
+        let box = LiveMarkdownTextView.checkboxRect(in: NSRect(x: 0, y: 0, width: 4, height: 16))
+        XCTAssertEqual(box.width, 4, accuracy: 0.001, "width wins when it is the smaller side")
+        XCTAssertTrue(NSRect(x: 0, y: 0, width: 4, height: 16).contains(box))
+    }
+
+    /// Concealment must not move the click target: the box is still exactly the
+    /// three source characters, whichever presentation the line is in.
+    func testTheClickTargetIsTheSameConcealedOrRevealed() {
+        let textView = makeTextView("- [ ] milk")
+        XCTAssertTrue(clickMarker(in: textView, at: 3))
+        XCTAssertEqual(textView.string, "- [x] milk")
+
+        textView.revealsCaretLine = true
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        XCTAssertTrue(clickMarker(in: textView, at: 3))
+        XCTAssertEqual(textView.string, "- [ ] milk")
+    }
+
+    // MARK: - Enter
+
+    func testEnterAfterATaskItemStartsAFreshUncheckedOne() {
+        let textView = makeTextView("- [x] done")
+        textView.setSelectedRange(NSRange(location: 10, length: 0))
+        textView.insertNewline(nil)
+        XCTAssertEqual(textView.string, "- [x] done\n- [ ] ")
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 17, length: 0))
+    }
+
+    func testEnterOnAnEmptyItemLeavesTheList() {
+        let textView = makeTextView("- milk\n- ")
+        textView.setSelectedRange(NSRange(location: 9, length: 0))
+        textView.insertNewline(nil)
+        XCTAssertEqual(textView.string, "- milk\n")
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 7, length: 0))
+    }
+
+    func testEnterInPlainProseIsAnOrdinaryNewline() {
+        let textView = makeTextView("prose")
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        textView.insertNewline(nil)
+        XCTAssertEqual(textView.string, "prose\n")
+    }
+
+    func testEnterOverASelectionKeepsNativeBehavior() {
+        let textView = makeTextView("- milk")
+        textView.setSelectedRange(NSRange(location: 2, length: 4))
+        textView.insertNewline(nil)
+        XCTAssertEqual(textView.string, "- \n", "the selection is replaced, no item is started")
+    }
+
+    func testEnterIsRefusedOnAReadOnlyView() {
+        let textView = makeTextView("- milk")
+        textView.isEditable = false
+        textView.setSelectedRange(NSRange(location: 6, length: 0))
+        textView.insertNewline(nil)
+        XCTAssertEqual(textView.string, "- milk")
+    }
+
+    func testAContinuedItemIsOneStepOfUndo() throws {
+        let textView = makeTextView("- milk")
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        defer { window.orderOut(nil) }
+        window.contentView?.addSubview(textView)
+        textView.setSelectedRange(NSRange(location: 6, length: 0))
+        let undoManager = try XCTUnwrap(textView.undoManager)
+        undoManager.removeAllActions()
+
+        textView.insertNewline(nil)
+        XCTAssertEqual(textView.string, "- milk\n- ")
+
+        XCTAssertTrue(undoManager.canUndo)
+        undoManager.undo()
+        XCTAssertEqual(textView.string, "- milk", "one ⌘Z takes back the whole continuation")
+    }
+
+    func testAContinuedItemAutosavesExactlyOnce() {
+        let textView = makeTextView("- milk")
+        textView.setSelectedRange(NSRange(location: 6, length: 0))
+        let recorder = ChangeRecorder()
+        textView.delegate = recorder
+        defer { textView.delegate = nil }
+
+        textView.insertNewline(nil)
+
+        XCTAssertEqual(recorder.changes, ["- milk\n- "], "one change notification, not two and not zero")
     }
 
     /// `mouseDown` maps a point onto a character index and then calls

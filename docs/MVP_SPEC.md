@@ -222,16 +222,41 @@ typing, selecting, undoing, and the footer's insertions work at every moment.
   off - they corrupt Markdown.
 - Opening or switching notes hands the focus back to that same text view, so a
   tab click still accepts typing immediately.
-- Styling is **display attributes only**, applied to the text storage: font
-  weight and size, colour, background tint, and underline. Nothing inserts,
-  removes, hides, or re-widths a character, so a caret offset is a source offset
-  at every moment and the selection maps onto the bytes it appears to.
+- Styling is **display only**: font weight and size, colour, background tint and
+  underline applied to the text storage, plus glyph suppression and one drawn
+  control. Nothing inserts, removes, or rewrites a character, so a caret offset
+  is a source offset at every moment and the selection maps onto the bytes it
+  appears to.
 - Supported live: headings, bold, italic, inline code, links, unordered and
   ordered lists, task items, block quotes, fenced code blocks, and horizontal
-  rules. Syntax markers stay **visible but de-emphasized** - dimmed rather than
-  hidden. This is a practical Obsidian-style live editor, not WYSIWYG: hiding
-  the markers is what makes a live editor fragile, because it breaks the
-  one-to-one map between what is on screen and what is stored.
+  rules.
+
+#### Live preview: conceal and reveal
+
+The body reads as a document and edits as source, one line at a time.
+
+- On every line the caret and selection are **not** on, syntax markers are
+  **concealed**: the `#` of a heading, the `**` and `*` of emphasis, the
+  backticks, the `>` of a quote, and a link's brackets and URL. What is left is
+  the text, styled.
+- The line the caret is on - and every line a selection touches - shows its
+  **exact raw Markdown**, so it can be edited directly, character for character.
+  Moving the caret to another line hands the source over to that line.
+- Losing focus reveals nothing: an unfocused card is wholly in preview.
+- A task box is not concealed. Its three characters keep their monospaced width
+  and are painted clear, and the view **draws a square checkbox** over exactly
+  that space - empty, or filled with a tick when the item is checked. On the
+  line being edited the raw `[ ]` comes back instead, on its own tinted plate.
+- Concealment is **glyph suppression**, not editing: the concealed characters
+  generate `NSGlyphProperty.null` glyphs, which draw nothing and take no width.
+  The text storage still holds every character. `Note.body` is the verbatim
+  source at every moment, ⌘Z is unaffected, and nothing is migrated.
+- A fence line (` ``` `) is never concealed. It is nothing *but* syntax, so
+  hiding it would leave a blank line where the block's edge is, and an unclosed
+  fence would vanish while it was being typed. Nothing inside a fence is
+  concealed either.
+- What is concealed is decided by a pure function of source plus selection
+  (`MarkdownStyler.concealedRanges`), in the same UTF-16 offsets as the spans.
 - The source-to-span model (`MarkdownStyler`) is pure, deterministic, and works
   in **UTF-16 offsets** - the unit `NSTextView` and `NSTextStorage` speak - so
   the AppKit bridge converts nothing and a CRLF or an emoji cannot shift a range.
@@ -269,6 +294,31 @@ recognisable run, and clicking that box toggles the item at once.
   no longer sits between the brackets of a real task item - including one now
   inside a fenced code block - is refused rather than applied.
 - `[x]` and `[X]` both read as checked; a toggle writes lowercase `[x]`.
+
+#### Enter continues the list
+
+Pressing `Return` inside a list item starts the next item instead of an empty
+line. The rule is a pure function of source plus caret
+(`MarkdownEditing.listContinuation`); the view only delivers it.
+
+- After a **task item** with text, Enter inserts a newline, the same
+  indentation and list marker, and a **fresh unchecked** `[ ]` - even when the
+  item it followed was checked. Finishing something starts something unfinished.
+- After an **unordered** item, the same marker is repeated verbatim: `-`, `*`,
+  or `+`, with its indentation.
+- After an **ordered** item, the number counts on - `9.` to `10.`, `10.` to
+  `11.` - keeping the indentation and the `.` or `)` delimiter it was written
+  with.
+- Enter on an item that has **no text** leaves the list: the empty prefix is
+  removed and the caret lands at the start of the line. Nothing is inserted.
+  Trailing spaces do not count as text.
+- Text that only *looks* like a list because it sits inside a **fenced code
+  block** is left exactly as typed.
+- Everything else keeps native behavior: Enter in plain prose, in a heading, in
+  a quote, over a **selection**, and with the caret inside the marker itself.
+- The edit goes through the same `shouldChangeText`/`didChangeText` path as
+  typing, so it is **one** step of ⌘Z and **one** autosave, and the caret ends
+  after the new marker ready to type.
 
 #### Markdown insertion controls
 
@@ -355,13 +405,16 @@ data model should not prevent adding them later.
   that keeps a dropped tab reachable, and the reorder row arithmetic.
 - `PanelCoordinator`: AppKit lifecycle and animation for the per-tab panels and
   the card panel only.
-- `MarkdownEditing`: pure Markdown source insertions and their caret rules.
+- `MarkdownEditing`: pure Markdown source insertions and their caret rules, and
+  the pure Enter-continues-the-list edit.
 - `MarkdownChecklist`: the pure one-character checkbox toggle.
 - `NoteStore`: SwiftData CRUD and ordering.
-- `MarkdownStyler`: the pure UTF-16 source-to-style-span model.
+- `MarkdownStyler`: the pure UTF-16 source-to-style-span model, the task-box
+  offsets, the list item a line begins, and which ranges preview conceals.
 - `LiveMarkdownTextView` / `MarkdownStyleApplier`: the narrow AppKit bridge that
-  applies those spans to the text storage and turns a click on a task box into a
-  one-character edit.
+  applies those spans to the text storage, suppresses the concealed glyphs,
+  draws the checkboxes, delivers the Enter edit, and turns a click on a task box
+  into a one-character edit.
 - SwiftUI views: tabs, editor, menu, and settings; no global event logic.
 - `AppSettings`: persisted user defaults with typed validation.
 
@@ -406,6 +459,26 @@ Automated tests must cover:
   style is *removed* again when the syntax is deleted, that restyling preserves
   the selection and the caret, registers no undo action, resets typing
   attributes, follows the card's ink, and is skipped mid-composition
+- concealment as a pure function: which markers hide with no selection, that the
+  caret's line and every line a selection touches stay raw, that a fence line and
+  everything inside a fence are never concealed, that no text character and no
+  task box is ever concealed, that a stale selection past the end is clamped, and
+  that the ranges do not shift for an emoji or a CRLF earlier in the note
+- concealment in the live view: that a concealed marker generates a `.null`
+  glyph and so takes no width, that the source is unchanged either way, that
+  moving the caret moves which line is raw, that losing focus conceals the whole
+  note, that a task box is painted clear in preview and gets its plate back on
+  the edited line, and that the checkbox is drawn square and centred inside the
+  three characters it stands for
+- Enter continuation as a pure function: indentation, all three unordered
+  markers, a checked task starting a fresh unchecked one, ordered items with `.`
+  and `)` and multi-digit ordinals, leaving the list from an empty task, bullet
+  and numbered item, a caret in the middle of an item, CRLF and emoji offsets,
+  and everything it must decline - prose, headings, quotes, rules, a selection, a
+  caret inside the marker, and list-looking text inside a fence
+- Enter in the live view: that a continued item is one step of ⌘Z, autosaves
+  exactly once, is refused on a read-only view, and that plain Enter and Enter
+  over a selection keep native behavior
 - task-item parsing: both states, every list marker, an empty item, text that
   only looks like a box, an ordered item that is never one, one inside a fenced
   block, and the marker offsets under indentation, multibyte text, and CRLF
@@ -467,9 +540,16 @@ Manual acceptance checklist:
 - The body styles Markdown live while staying editable: typing, selecting,
   ⌘Z, and the footer's insertion controls work at every moment, and the stored
   source is unchanged apart from what was typed.
+- Lines away from the caret hide their `#`, `**`, backticks, `>`, and link
+  brackets, and their task items show a drawn checkbox. Clicking into a line
+  brings that line's raw Markdown back; moving off it hides the markers again;
+  clicking away from the body puts the whole note into preview.
+- Pressing Enter at the end of `- [x] done` produces `- [ ] `, at the end of
+  `9. nine` produces `10. `, and on an empty item clears the marker instead of
+  making another. One ⌘Z takes the whole continuation back.
 - Typing Korean into the body composes and commits normally, and the committed
   text picks up its styling.
-- Clicking the `[ ]` of a task item toggles it at once; two identically worded
+- Clicking a task item's checkbox toggles it at once; two identically worded
   items toggle independently; clicking or selecting the item's *text* toggles
   nothing, and neither does a click past the end of the line.
 - Dragging the card's corner grip resizes it smoothly, keeps it on its edge and
