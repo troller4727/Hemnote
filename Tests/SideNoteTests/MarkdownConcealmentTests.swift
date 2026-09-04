@@ -116,14 +116,27 @@ final class MarkdownConcealmentTests: XCTestCase {
         XCTAssertEqual(concealed("```\n# not a heading\n**not bold**\n```"), [])
     }
 
-    /// The task box is not hidden - it keeps its three characters' width so the
-    /// drawn checkbox has somewhere to sit and the click target stays put.
-    func testATaskBoxIsNotConcealed() {
+    /// A preview task shows only its drawn square: the bullet disappears, while
+    /// the three task-box characters keep their width so the square has
+    /// somewhere to sit and its click target stays put.
+    func testATaskPreviewConcealsItsBulletButKeepsTheBoxWidth() {
         let source = "- [x] done"
-        for index in 0..<5 {
-            XCTAssertFalse(hides(source, index), "character \(index) carries the checkbox")
+        XCTAssertTrue(hides(source, 0), "the task bullet is absent from preview")
+        XCTAssertTrue(hides(source, 1), "the task bullet's trailing space is absent from preview")
+        for index in 2..<5 {
+            XCTAssertFalse(hides(source, index), "character \(index) carries the drawn checkbox")
         }
-        XCTAssertEqual(concealed(source), [])
+        XCTAssertEqual(concealed(source), [NSRange(location: 0, length: 2)])
+    }
+
+    func testATaskBulletReturnsOnTheRevealedEditingLine() {
+        XCTAssertEqual(
+            MarkdownStyler.concealedRanges(
+                in: "- [ ] edit me",
+                revealing: NSRange(location: 7, length: 0)
+            ),
+            []
+        )
     }
 
     func testAListBulletIsNotConcealed() {

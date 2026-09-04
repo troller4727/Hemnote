@@ -186,23 +186,36 @@ public enum MarkdownStyler {
 
     // MARK: - Concealment
 
-    /// The UTF-16 ranges hidden in preview presentation: every syntax marker and
-    /// link target *except* on the lines `selection` touches, which stay raw so
-    /// they can be edited as the source they are.
+    /// The UTF-16 ranges hidden in preview presentation: every syntax marker,
+    /// link target, and the list bullet in front of a task box *except* on the
+    /// lines `selection` touches, which stay raw so they can be edited as the
+    /// source they are. Ordinary list bullets and numbers remain visible.
     ///
     /// Pass `nil` for `selection` - an unfocused editor - to conceal the whole
     /// note. Nothing here rewrites a character: these are ranges the AppKit side
     /// draws as zero-width, so every offset in them is still a source offset.
     public static func concealedRanges(in source: String, revealing selection: NSRange?) -> [NSRange] {
         let text = source as NSString
+        let allSpans = spans(in: source)
         let revealed = selection.map { range -> NSRange in
             let location = min(max(range.location, 0), text.length)
             let length = min(max(range.length, 0), text.length - location)
             return text.lineRange(for: NSRange(location: location, length: length))
         }
-        return spans(in: source).filter { span in
+        let taskLines = allSpans.compactMap { span -> NSRange? in
+            guard case .taskMarker = span.role else { return nil }
+            return text.lineRange(for: NSRange(location: span.range.location, length: 0))
+        }
+        return allSpans.filter { span in
             switch span.role {
             case .syntax, .linkTarget: break
+            case .listMarker:
+                // A preview task is represented by the drawn square alone.
+                // Suppressing the marker glyphs removes both the bullet and its
+                // following space without changing their source offsets.
+                guard taskLines.contains(where: {
+                    NSIntersectionRange(span.range, $0).length > 0
+                }) else { return false }
             default: return false
             }
             if let revealed, NSIntersectionRange(span.range, revealed).length > 0 { return false }

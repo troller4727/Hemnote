@@ -94,6 +94,9 @@ final class LiveMarkdownTextViewTests: XCTestCase {
     /// they keep their monospaced width and are painted clear.
     func testATaskBoxInPreviewStepsAsideForItsDrawnCheckbox() throws {
         let textView = makeTextView("- [ ] milk")
+        XCTAssertTrue(textView.isConcealed(at: 0), "a preview task shows no separate bullet")
+        XCTAssertTrue(textView.isConcealed(at: 1), "the bullet's trailing space also takes no width")
+        XCTAssertFalse(textView.isConcealed(at: 2), "the task box keeps the width used by the drawn square")
         XCTAssertEqual(
             textView.textStorage?.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor,
             NSColor.clear
