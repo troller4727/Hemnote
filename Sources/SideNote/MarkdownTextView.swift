@@ -284,9 +284,10 @@ final class LiveMarkdownTextView: NSTextView {
             ink.withAlphaComponent(0.85).setFill()
             box.fill()
             let tick = NSBezierPath()
-            tick.move(to: NSPoint(x: rect.minX + rect.width * 0.26, y: rect.midY))
-            tick.line(to: NSPoint(x: rect.minX + rect.width * 0.44, y: rect.minY + rect.height * 0.3))
-            tick.line(to: NSPoint(x: rect.minX + rect.width * 0.76, y: rect.minY + rect.height * 0.68))
+            let points = checkboxTickPoints(in: rect)
+            tick.move(to: points[0])
+            tick.line(to: points[1])
+            tick.line(to: points[2])
             tick.lineWidth = 1.6
             tick.lineCapStyle = .round
             tick.lineJoinStyle = .round
@@ -296,6 +297,16 @@ final class LiveMarkdownTextView: NSTextView {
             ink.withAlphaComponent(0.5).setStroke()
             box.stroke()
         }
+    }
+
+    /// A conventional checkmark in `NSTextView`'s flipped coordinates: larger
+    /// y values are lower on screen, so the middle point is the low elbow.
+    static func checkboxTickPoints(in rect: NSRect) -> [NSPoint] {
+        [
+            NSPoint(x: rect.minX + rect.width * 0.26, y: rect.minY + rect.height * 0.50),
+            NSPoint(x: rect.minX + rect.width * 0.44, y: rect.minY + rect.height * 0.70),
+            NSPoint(x: rect.minX + rect.width * 0.76, y: rect.minY + rect.height * 0.30),
+        ]
     }
 }
 

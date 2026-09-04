@@ -179,7 +179,8 @@ the footer's controls work at every moment, because nothing is ever read-only.
 **It reads as a document and edits as source, one line at a time.** On the lines
 you are not on, the markers get out of the way: the `#`, the `**`, the
 backticks, the `>`, a link's brackets and URL are hidden, and a task item shows a
-drawn checkbox. Put the caret on a line - or select across it - and that line
+drawn checkbox without a separate list bullet. Put the caret on a line - or
+select across it - and that line
 shows its exact raw Markdown again, ready to edit character for character. Move
 off it and the markers go back into hiding; click away from the body and the
 whole note reads as a document.

@@ -13,6 +13,8 @@ so it stays unit-testable.
 
 The body is an Obsidian-style live preview: on lines the caret and selection are
 not on, syntax markers are **concealed** and task boxes are drawn as checkboxes;
+the task item's leading list bullet is concealed too, so the square is its only
+preview marker;
 the caret's own line shows its exact raw Markdown so it stays directly editable,
 and losing focus puts the whole note back into preview. Conceal by suppressing a
 *glyph* (`NSLayoutManager` glyph generation), never by rewriting the text: the

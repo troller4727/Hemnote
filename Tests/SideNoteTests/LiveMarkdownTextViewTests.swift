@@ -369,6 +369,17 @@ final class LiveMarkdownTextViewTests: XCTestCase {
         XCTAssertTrue(NSRect(x: 0, y: 0, width: 4, height: 16).contains(box))
     }
 
+    func testTheCompletedBoxUsesACheckmarkInAFlippedTextView() {
+        let points = LiveMarkdownTextView.checkboxTickPoints(
+            in: NSRect(x: 10, y: 20, width: 16, height: 16)
+        )
+        XCTAssertEqual(points.count, 3)
+        XCTAssertGreaterThan(points[1].y, points[0].y, "the elbow is visually below the short stroke")
+        XCTAssertLessThan(points[2].y, points[0].y, "the long stroke finishes visually above it")
+        XCTAssertLessThan(points[0].x, points[1].x)
+        XCTAssertLessThan(points[1].x, points[2].x)
+    }
+
     /// Concealment must not move the click target: the box is still exactly the
     /// three source characters, whichever presentation the line is in.
     func testTheClickTargetIsTheSameConcealedOrRevealed() {

@@ -243,10 +243,12 @@ The body reads as a document and edits as source, one line at a time.
   **exact raw Markdown**, so it can be edited directly, character for character.
   Moving the caret to another line hands the source over to that line.
 - Losing focus reveals nothing: an unfocused card is wholly in preview.
-- A task box is not concealed. Its three characters keep their monospaced width
-  and are painted clear, and the view **draws a square checkbox** over exactly
-  that space - empty, or filled with a tick when the item is checked. On the
-  line being edited the raw `[ ]` comes back instead, on its own tinted plate.
+- A task box is not zero-width concealed. Its three characters keep their
+  monospaced width and are painted clear, and the view **draws a square
+  checkbox** over exactly that space - empty, or filled with a tick when the
+  item is checked. The task item's leading list bullet is zero-width concealed,
+  so preview shows the square alone. On the line being edited the raw `- [ ]`
+  comes back instead, with the box on its own tinted plate.
 - Concealment is **glyph suppression**, not editing: the concealed characters
   generate `NSGlyphProperty.null` glyphs, which draw nothing and take no width.
   The text storage still holds every character. `Note.body` is the verbatim
