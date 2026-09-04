@@ -169,8 +169,8 @@ struct NoteCardView: View {
     /// the end, so a drag never writes to `UserDefaults` per frame.
     private var resizeGesture: some Gesture {
         DragGesture(minimumDistance: 0)
-            .onChanged { _ in
-                let start = resize.begin(controller.cardSize)
+            .onChanged { value in
+                let start = resize.begin(controller.cardSize, initialTranslation: value.translation)
                 controller.resizeCard(
                     to: controller.resizedCard(from: start, byScreenDelta: resize.screenDelta())
                 )
@@ -318,10 +318,17 @@ final class CardResizeDrag {
     private var start: CGSize?
 
     /// Records the press location and the size the card started at, once, and
-    /// returns that starting size on every frame of the drag.
-    func begin(_ size: CGSize) -> CGSize {
+    /// returns that starting size on every frame of the drag. SwiftUI may
+    /// coalesce the press and the first movement into one callback, so the
+    /// callback's initial translation reconstructs the true screen-space press
+    /// point rather than discarding that first movement.
+    func begin(_ size: CGSize, initialTranslation: CGSize) -> CGSize {
         if let start { return start }
-        anchor = NSEvent.mouseLocation
+        let now = NSEvent.mouseLocation
+        anchor = CGPoint(
+            x: now.x - initialTranslation.width,
+            y: now.y + initialTranslation.height
+        )
         start = size
         return size
     }

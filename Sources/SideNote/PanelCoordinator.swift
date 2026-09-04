@@ -108,8 +108,12 @@ public final class PanelCoordinator {
                 token: token
             )
         } else if let card = cardPanel, card.isVisible {
+            // Selection has already changed to peeking, so `geometry` may now
+            // carry the global fallback size rather than the note-specific size
+            // this window is actually showing. Slide the current frame out as a
+            // pure translation so closing never resizes or jumps first.
             setFrame(
-                geometry.cardHiddenFrame(tabPosition: lastSelectedPosition),
+                geometry.offEdge(card.frame),
                 on: card,
                 token: token,
                 orderOutWhenDone: true
@@ -146,8 +150,11 @@ public final class PanelCoordinator {
             setFrame(geometry.offEdge(panel.frame), on: panel, token: token, orderOutWhenDone: true)
         }
         if let card = cardPanel, card.isVisible {
+            // Preserve the current note-specific size during dismissal. The
+            // state machine clears the selection before this effect is applied,
+            // which makes a newly constructed geometry use global defaults.
             setFrame(
-                geometry.cardHiddenFrame(tabPosition: lastSelectedPosition),
+                geometry.offEdge(card.frame),
                 on: card,
                 token: token,
                 orderOutWhenDone: true

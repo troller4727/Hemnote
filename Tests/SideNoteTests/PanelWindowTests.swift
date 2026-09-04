@@ -35,7 +35,13 @@ final class PanelWindowTests: XCTestCase {
 
     /// The override is only useful if AppKit actually grants key status.
     @MainActor
-    func testMakeKeyActuallyGrantsKeyStatusToOurPanel() {
+    func testMakeKeyActuallyGrantsKeyStatusToOurPanel() throws {
+        // A nonactivating panel cannot make a background test host active.
+        // Xcode's UI runner provides that premise; headless `xcodebuild` does
+        // not, so skip instead of making the result depend on the frontmost app.
+        guard NSApp.isActive else {
+            throw XCTSkip("requires a foreground AppKit test host")
+        }
         let panel = makePanel()
         defer { panel.orderOut(nil) }
         panel.contentView = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 600))

@@ -193,6 +193,10 @@ final class MarkdownChecklistTests: XCTestCase {
         // A body edited since the preview rendered: the offset is in range but
         // no longer sits in a box.
         XCTAssertNil(MarkdownChecklist.toggled("plain text here", at: 3))
+        // Brackets alone are not enough: a stale offset must not toggle a pair
+        // that now belongs to ordinary prose or an ordinary list item.
+        XCTAssertNil(MarkdownChecklist.toggled("aa[ ] plain", at: 3))
+        XCTAssertNil(MarkdownChecklist.toggled("- plain [ ] box", at: 9))
     }
 
     func testAnEmptyBoxSlotIsRefusedRatherThanGuessed() {

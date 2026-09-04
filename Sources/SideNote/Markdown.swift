@@ -323,10 +323,17 @@ public enum MarkdownChecklist {
     /// offset no longer sits between a `[` and a `]`.
     ///
     /// The guard matters: a preview renders from a parse of the body, and the
-    /// body can change underneath it. Refusing a stale offset is what keeps a
-    /// late click from rewriting an unrelated character.
+    /// body can change underneath it. Re-parsing the current source and
+    /// requiring the offset to still identify a real task item keeps a late
+    /// click from rewriting an unrelated bracket pair.
     public static func toggled(_ source: String, at markerOffset: Int) -> String? {
         guard markerOffset > 0, markerOffset + 1 < source.count else { return nil }
+        let isCurrentTaskMarker = MarkdownParser.parse(source).contains { block in
+            guard case .unorderedList(let items) = block else { return false }
+            return items.contains { $0.checkbox?.markerOffset == markerOffset }
+        }
+        guard isCurrentTaskMarker else { return nil }
+
         let marker = source.index(source.startIndex, offsetBy: markerOffset)
         guard source[source.index(before: marker)] == "[",
               source[source.index(after: marker)] == "]" else { return nil }
