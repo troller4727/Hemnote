@@ -276,7 +276,7 @@ final class ImagePasteTests: XCTestCase {
         XCTAssertNil(LiveMarkdownTextView.imageData(on: pasteboard))
     }
 
-    func testCommandVIsRecognizedWithoutAnEditMenu() throws {
+    func testCommandVIsRecognizedByTheLiveEditor() throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -306,6 +306,32 @@ final class ImagePasteTests: XCTestCase {
             keyCode: 9
         ))
         XCTAssertFalse(LiveMarkdownTextView.isPasteShortcut(event))
+    }
+
+    func testAnImageEnablesTheStandardPasteCommand() throws {
+        let textView = makeTextView("")
+        textView.pasteboard = pasteboard
+        try putImage(.png)
+        let item = NSMenuItem(
+            title: "Paste",
+            action: #selector(NSText.paste(_:)),
+            keyEquivalent: "v"
+        )
+
+        XCTAssertTrue(textView.validateMenuItem(item))
+        XCTAssertTrue(textView.validateUserInterfaceItem(item))
+        XCTAssertTrue(textView.canPasteImage(from: pasteboard))
+    }
+
+    func testTheStandardPasteActionUsesTheImagePasteboard() throws {
+        let textView = makeTextView("")
+        textView.pasteboard = pasteboard
+        try putImage(.png)
+
+        textView.paste(nil)
+
+        XCTAssertEqual(MarkdownStyler.images(in: textView.string).count, 1)
+        XCTAssertEqual(textView.drawnImages.count, 1)
     }
 
     // MARK: - Preview

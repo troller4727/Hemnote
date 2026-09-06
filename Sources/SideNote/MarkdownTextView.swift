@@ -66,6 +66,11 @@ final class LiveMarkdownTextView: NSTextView {
     var noteID: UUID?
     var attachments: NoteAttachmentStore?
 
+    /// The standard paste source. Production keeps the general pasteboard;
+    /// tests replace it with a named board so they never read or clear the
+    /// user's clipboard.
+    var pasteboard: NSPasteboard = .general
+
     /// UTF-16 indexes whose glyphs are suppressed.
     ///
     /// `nonisolated(unsafe)` only because `NSLayoutManagerDelegate` carries no
@@ -207,11 +212,9 @@ final class LiveMarkdownTextView: NSTextView {
 
     // MARK: - Pasting an image
 
-    /// A menu-bar-only SwiftUI app can have no standard Edit > Paste menu for
-    /// AppKit to consume as a key equivalent. In that configuration command-V
-    /// reaches the focused text view as an ordinary key event, so handle the
-    /// standard shortcut here and send it through the same `paste(_:)` path.
-    /// Text remains AppKit's paste because `paste(_:)` falls through when the
+    /// Keep a direct Command-V fallback for any borderless-panel event path
+    /// that reaches the focused view instead of the standard Edit menu. Text
+    /// remains AppKit's paste because `paste(_:)` falls through when the
     /// clipboard is not an image.
     override func keyDown(with event: NSEvent) {
         if Self.isPasteShortcut(event) {
@@ -227,10 +230,33 @@ final class LiveMarkdownTextView: NSTextView {
         return modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "v"
     }
 
+    /// `NSTextView` normally disables Paste when the clipboard contains only
+    /// an image because a plain-text view cannot consume it. This subclass can,
+    /// so keep AppKit's standard Edit > Paste command (and therefore Command-V)
+    /// enabled for an image we can actually store.
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(NSText.paste(_:)), canPasteImage(from: pasteboard) {
+            return true
+        }
+        return super.validateMenuItem(menuItem)
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.paste(_:)), canPasteImage(from: pasteboard) {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    func canPasteImage(from pasteboard: NSPasteboard) -> Bool {
+        isEditable && !hasMarkedText() && noteID != nil && attachments != nil
+            && Self.imageData(on: pasteboard) != nil
+    }
+
     /// ⌘V of a screen capture or a copied image writes the file and inserts its
     /// Markdown; every other paste is AppKit's, untouched.
     override func paste(_ sender: Any?) {
-        guard insertImage(from: .general) else {
+        guard insertImage(from: pasteboard) else {
             super.paste(sender)
             return
         }

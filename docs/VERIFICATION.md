@@ -20,7 +20,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | Passed — 529 tests discovered, 528 passed, 1 foreground-only AppKit test skipped, 0 failures (459 before pasted images, 387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | Passed — 531 tests discovered, 530 passed, 1 foreground-only AppKit test skipped, 0 failures (459 before pasted images, 387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -71,8 +71,8 @@ Suite totals: `AppSettingsTests` 29, `AppSettingsCardSizeTests` 9,
 `PresentationFenceTests` 5, `SideNoteControllerCardSizeTests` 9,
 `SideNoteControllerTabPlacementTests` 3,
 `TabPositionTests` 36, `ScreenEdgeResolverTests` 17,
-`ImagePasteTests` 34, `NoteAttachmentStoreTests` 15, and
-`MarkdownImageTests` 21. Total 529, up from 459 before pasted images, 387 before
+`ImagePasteTests` 36, `NoteAttachmentStoreTests` 15, and
+`MarkdownImageTests` 21. Total 531, up from 459 before pasted images, 387 before
 conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview
 checklists and the resizable card, 257 before independent tab placement, 226
 before the draggable rail placement, and 173 before the compact-card change.
@@ -1064,8 +1064,8 @@ in the model, no migration - is intact.
 | The image Markdown parser, its UTF-16 ranges across astral characters, and what it refuses (links, bare `!`, unclosed runs, fenced code) | `MarkdownImageTests` | 21 |
 | Preview conceals a loaded image whole; the caret's line stays raw; an image that did not load stays entirely raw | `MarkdownImageTests` | `testALoadedImageOffTheCaretsLineIsConcealedWhole`, `testTheCaretsOwnImageLineStaysRawEvenWhenItLoaded`, `testAnImageThatDidNotLoadStaysEntirelyRaw`, `testAnUnfocusedNoteConcealsItsLoadedImages` |
 | The insertion replaces the selection, takes its own line, and leaves the caret on a blank line below | `MarkdownImageTests` | `testPastingIntoAnEmptyNoteLeavesTheCaretOnTheLineBelow`, `testPastingMidLineOpensAnOwnLineForTheImage`, `testPastingAtTheStartOfALineAddsNoLeadingBreak`, `testTheCaretLineIsBlankSoTheImageIsVisibleImmediately`, `testPastingReplacesTheSelection` |
-| The live paste: the file is written under this note, two pastes are two files, the picture is drawn at once, ⌘Z is one step, autosave fires once | `ImagePasteTests` | 34 |
-| Command-V is recognized even without a standard Edit menu, while modified shortcuts are not consumed | `ImagePasteTests` | `testCommandVIsRecognizedWithoutAnEditMenu`, `testModifiedVIsNotMistakenForPaste` |
+| The live paste: the file is written under this note, two pastes are two files, the picture is drawn at once, ⌘Z is one step, autosave fires once | `ImagePasteTests` | 36 |
+| An image-only clipboard enables the standard Paste menu and its action uses the injected image pasteboard; Command-V is recognized while modified shortcuts are not consumed | `ImagePasteTests` | `testAnImageEnablesTheStandardPasteCommand`, `testTheStandardPasteActionUsesTheImagePasteboard`, `testCommandVIsRecognizedByTheLiveEditor`, `testModifiedVIsNotMistakenForPaste` |
 | Plain text paste is untouched, including a pasteboard carrying both text and an image | `ImagePasteTests` | `testPlainTextPasteIsLeftToAppKit`, `testAPasteboardCarryingBothTextAndAnImagePastesTheText` |
 | Every failure path leaves the body byte for byte unchanged | `ImagePasteTests` | `testAnUnreadableImagePasteLeavesTheBodyUntouched`, `testASaveThatCannotWriteLeavesTheBodyUntouched`, `testAReadOnlyViewRefusesAnImagePaste`, `testAViewWithNoNoteRefusesAnImagePaste` |
 | A missing or corrupt file falls back to raw source without crashing; external and traversing URLs are never loaded | `ImagePasteTests` | `testAMissingFileFallsBackToTheRawSourceWithoutCrashing`, `testACorruptFileFallsBackToTheRawSource`, `testExternalAndTraversingURLsAreNeverLoaded` |
@@ -1154,7 +1154,7 @@ in the model, no migration - is intact.
 
 | # | Check | Status | How to verify |
 | --- | --- | --- | --- |
-| 70 | ⌘⇧4 then ⌘V shows the screenshot | **Partial pass — isolated runtime** | A copied PNG was put on the real general pasteboard and sent through the production `paste(_:)` path in an isolated app. The picture appeared immediately, scaled inside the card, with the caret on the blank line below. Physical ⌘V injection was not delivered by this desktop automation session, so the keyboard gesture itself remains a human check. |
+| 70 | ⌘⇧4 then ⌘V shows the screenshot | **Passed at the AppKit key-equivalent boundary** | With a real image-only general pasteboard, the pre-fix Edit → Paste item was disabled. After the fix it was enabled; sending a Command-V `NSEvent` through `NSMenu.performKeyEquivalent` invoked the standard `paste:` action, drew the picture in the card, and left the caret on the blank line below. The user's physical keyboard remains the final hardware confirmation. |
 | 71 | The caret on the image line shows its Markdown | **Not run — new** | Click on the drawn image's line. The raw `![](sidenote-attachment://…)` appears and is editable; moving off it brings the picture back. |
 | 72 | A copied image from another app pastes | **Not run — new** | Copy an image in Preview or Safari (TIFF/PNG), paste into a note. Same result; the stored file is a `.png`. |
 | 73 | Ordinary text paste is unchanged | **Not run — new** | Copy text from any app and paste. The text is inserted exactly as before; no file is written under `attachments/`. |
@@ -1166,7 +1166,7 @@ in the model, no migration - is intact.
 
 ### Isolated runtime verification and remaining manual checks
 
-The 529-test run covers the store, parser, caret arithmetic, Command-V
+The 531-test run covers the store, parser, caret arithmetic, Command-V
 recognition, paste, undo and autosave counts, fallbacks, scaling, reserved line
 height, note ownership, and preview refresh. Codex also launched a temporary
 build with a unique bundle id, an in-memory note store, unique defaults, and a
@@ -1180,10 +1180,15 @@ DerivedData, attachments, and pasteboard backup were moved recoverably to
 
 What remains manual:
 
-- **The physical ⌘V gesture was not delivered by this desktop automation
-  session.** The menu-bar-only app now handles Command-V directly in the live
-  text view, and both the shortcut recognizer and the general-pasteboard path
-  are tested, but row 70 retains the real-keyboard check.
+- **The physical keyboard is still the final boundary.** The follow-up pass
+  reproduced the user's failure: AppKit's Edit → Paste menu item existed, but
+  `NSTextView` disabled it because the clipboard held only an image. Sending
+  `paste:` directly worked. The fix overrides AppKit's menu and generic command
+  validation only when this editable note can store the image. Afterward the
+  same menu item was enabled and an actual Command-V `NSEvent` sent through
+  `NSMenu.performKeyEquivalent` inserted and rendered the image. The desktop
+  tool cannot originate a hardware keystroke, so the user's retry remains the
+  last physical confirmation rather than an untested software hop.
 - **Clicking the rendered pixels could not be targeted reliably through the
   borderless Retina window.** Caret-on-image source reveal and moving away to
   restore the preview are covered by `ImagePasteTests`; row 71 remains the
