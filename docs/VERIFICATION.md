@@ -20,7 +20,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | Passed — 524 tests discovered, 523 passed, 1 foreground-only AppKit test skipped, 0 failures (459 before pasted images, 387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | Passed — 529 tests discovered, 528 passed, 1 foreground-only AppKit test skipped, 0 failures (459 before pasted images, 387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -70,10 +70,12 @@ Suite totals: `AppSettingsTests` 29, `AppSettingsCardSizeTests` 9,
 `PanelGeometryTests` 26, `PanelStateMachineTests` 37, `PanelWindowTests` 6,
 `PresentationFenceTests` 5, `SideNoteControllerCardSizeTests` 9,
 `SideNoteControllerTabPlacementTests` 3,
-`TabPositionTests` 36, `ScreenEdgeResolverTests` 17. Total 459, up from 387
-before conceal/reveal and Enter, 343 before the live Markdown body, 294 before
-preview checklists and the resizable card, 257 before independent tab placement,
-226 before the draggable rail placement, and 173 before the compact-card change.
+`TabPositionTests` 36, `ScreenEdgeResolverTests` 17,
+`ImagePasteTests` 34, `NoteAttachmentStoreTests` 15, and
+`MarkdownImageTests` 21. Total 529, up from 459 before pasted images, 387 before
+conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview
+checklists and the resizable card, 257 before independent tab placement, 226
+before the draggable rail placement, and 173 before the compact-card change.
 
 `MarkdownParserTests` (24) and `NoteEditorModeTests` (6) are gone with the code
 they covered: the block parser and the `편집` / `미리보기` mode state no longer
@@ -1055,18 +1057,21 @@ in the model, no migration - is intact.
 
 | Requirement | Suite | Tests |
 | --- | --- | --- |
-| PNG and TIFF pasteboard data both store as PNG, under generated UUID names that never collide, with a refused save writing nothing | `NoteAttachmentStoreTests` | 30 |
+| PNG and TIFF pasteboard data both store as PNG, under generated UUID names that never collide, with a refused save writing nothing | `NoteAttachmentStoreTests` | 15 |
 | Internal URLs resolve and stay contained; `http`, `https`, `file:`, `data:`, bare paths, traversal, extra components, non-UUID names, and non-`.png` extensions all resolve to nothing | `NoteAttachmentStoreTests` | `testExternalAndArbitraryFileURLsResolveToNothing`, `testPathTraversalDoesNotEscapeTheRoot`, `testOnlyGeneratedUUIDNamesResolve`, `testContainmentRejectsTheRootItselfAndItsSiblings` |
+| A note can resolve only the files in its own attachment folder | `NoteAttachmentStoreTests`, `ImagePasteTests` | `testANoteSpecificResolutionRejectsAnotherNotesAttachment`, `testAnotherNotesAttachmentIsNotDisplayed` |
 | Deleting a note removes only that note's attachment directory | `NoteAttachmentStoreTests`, `ImagePasteTests` | `testDeletingANoteRemovesOnlyItsOwnAttachments`, `testDeletingANoteRemovesTheImagesItOwned` |
 | The image Markdown parser, its UTF-16 ranges across astral characters, and what it refuses (links, bare `!`, unclosed runs, fenced code) | `MarkdownImageTests` | 21 |
 | Preview conceals a loaded image whole; the caret's line stays raw; an image that did not load stays entirely raw | `MarkdownImageTests` | `testALoadedImageOffTheCaretsLineIsConcealedWhole`, `testTheCaretsOwnImageLineStaysRawEvenWhenItLoaded`, `testAnImageThatDidNotLoadStaysEntirelyRaw`, `testAnUnfocusedNoteConcealsItsLoadedImages` |
 | The insertion replaces the selection, takes its own line, and leaves the caret on a blank line below | `MarkdownImageTests` | `testPastingIntoAnEmptyNoteLeavesTheCaretOnTheLineBelow`, `testPastingMidLineOpensAnOwnLineForTheImage`, `testPastingAtTheStartOfALineAddsNoLeadingBreak`, `testTheCaretLineIsBlankSoTheImageIsVisibleImmediately`, `testPastingReplacesTheSelection` |
-| The live paste: the file is written under this note, two pastes are two files, the picture is drawn at once, ⌘Z is one step, autosave fires once | `ImagePasteTests` | 14 |
+| The live paste: the file is written under this note, two pastes are two files, the picture is drawn at once, ⌘Z is one step, autosave fires once | `ImagePasteTests` | 34 |
+| Command-V is recognized even without a standard Edit menu, while modified shortcuts are not consumed | `ImagePasteTests` | `testCommandVIsRecognizedWithoutAnEditMenu`, `testModifiedVIsNotMistakenForPaste` |
 | Plain text paste is untouched, including a pasteboard carrying both text and an image | `ImagePasteTests` | `testPlainTextPasteIsLeftToAppKit`, `testAPasteboardCarryingBothTextAndAnImagePastesTheText` |
 | Every failure path leaves the body byte for byte unchanged | `ImagePasteTests` | `testAnUnreadableImagePasteLeavesTheBodyUntouched`, `testASaveThatCannotWriteLeavesTheBodyUntouched`, `testAReadOnlyViewRefusesAnImagePaste`, `testAViewWithNoNoteRefusesAnImagePaste` |
 | A missing or corrupt file falls back to raw source without crashing; external and traversing URLs are never loaded | `ImagePasteTests` | `testAMissingFileFallsBackToTheRawSourceWithoutCrashing`, `testACorruptFileFallsBackToTheRawSource`, `testExternalAndTraversingURLsAreNeverLoaded` |
 | Scaling: fitted to the body width, capped in height, aspect ratio kept, never blown up, safe on degenerate sizes | `ImagePasteTests` | `testAWideImageIsScaledDownToTheBodyKeepingItsRatio`, `testATallImageIsCappedByHeightAndStillKeepsItsRatio`, `testASmallImageIsNeverBlownUp`, `testDisplaySizeIsSafeOnDegenerateInput` |
 | The line an image stands on is laid out tall enough to hold it, and a text-only note's lines are unaffected | `ImagePasteTests` | `testTheImagesLineIsLaidOutTallEnoughToHoldIt`, `testATextOnlyNoteLeavesLineHeightsAlone` |
+| Replacing an image target with an equal-sized image at the same source range refreshes the drawn pixels | `ImagePasteTests` | `testRestylingReplacesAnEqualSizedImageAtTheSameSourceRange` |
 | Checklists, Enter continuation, and the rest of the live Markdown behavior still work with an image in the note | `ImagePasteTests` | `testTheOtherLiveMarkdownBehaviorSurvivesAnImageInTheNote` |
 | Nothing above touches a real note or the default store | all three suites | Every suite builds its own temporary root and its own named `NSPasteboard`; the two controller suites that call `delete` now inject a temporary attachment root as well |
 
@@ -1125,6 +1130,11 @@ in the model, no migration - is intact.
 - **A card resize re-derives the fitted size.** Container width is not a text
   change, so `setFrameSize` restyles when the available width actually changed
   and there is an image to refit.
+- **Preview identity includes the source URL.** Two images can have the same
+  Markdown range and display size. Comparing the source as well prevents a tab
+  switch or source edit from leaving the previous pixels on screen.
+- **Attachment removal follows a successful note deletion.** A store error can
+  no longer leave a surviving note whose image folder has already been removed.
 
 ### Runtime data safety
 
@@ -1144,7 +1154,7 @@ in the model, no migration - is intact.
 
 | # | Check | Status | How to verify |
 | --- | --- | --- | --- |
-| 70 | ⌘⇧4 then ⌘V shows the screenshot | **Not run — new** | Take a region capture to the clipboard (⌘⌃⇧4), click into a note body, press ⌘V. The picture appears immediately, scaled to the card width, with the caret on the line below it. |
+| 70 | ⌘⇧4 then ⌘V shows the screenshot | **Partial pass — isolated runtime** | A copied PNG was put on the real general pasteboard and sent through the production `paste(_:)` path in an isolated app. The picture appeared immediately, scaled inside the card, with the caret on the blank line below. Physical ⌘V injection was not delivered by this desktop automation session, so the keyboard gesture itself remains a human check. |
 | 71 | The caret on the image line shows its Markdown | **Not run — new** | Click on the drawn image's line. The raw `![](sidenote-attachment://…)` appears and is editable; moving off it brings the picture back. |
 | 72 | A copied image from another app pastes | **Not run — new** | Copy an image in Preview or Safari (TIFF/PNG), paste into a note. Same result; the stored file is a `.png`. |
 | 73 | Ordinary text paste is unchanged | **Not run — new** | Copy text from any app and paste. The text is inserted exactly as before; no file is written under `attachments/`. |
@@ -1154,19 +1164,30 @@ in the model, no migration - is intact.
 | 77 | A broken reference is readable, not blank | **Not run — new** | Remove an attachment file by hand and reopen the note. The line shows its raw Markdown rather than a gap. |
 | 78 | An image survives a relaunch | **Not run — new** | Paste an image, quit SideNote, relaunch, open the note. The picture is still drawn. |
 
-### Not runtime-verified
+### Isolated runtime verification and remaining manual checks
 
-The 524-test run covers the store, the parser, the caret arithmetic, the paste,
-the undo and autosave counts, the fallbacks, the scaling, and the reserved line
-height. What it cannot see:
+The 529-test run covers the store, parser, caret arithmetic, Command-V
+recognition, paste, undo and autosave counts, fallbacks, scaling, reserved line
+height, note ownership, and preview refresh. Codex also launched a temporary
+build with a unique bundle id, an in-memory note store, unique defaults, and a
+temporary attachment root. It backed up the user's general pasteboard, placed a
+copied PNG on it, called the production `paste(_:)` path, and captured the card:
+the actual blue screenshot pixels were visible at the expected aspect ratio and
+the caret was on the blank line below. The original pasteboard was restored
+afterward. The exact test process was stopped and the temporary source,
+DerivedData, attachments, and pasteboard backup were moved recoverably to
+`~/.Trash/SideNote-image-paste-runtime-20260906-1835-*`.
 
-- **No physical ⌘V was pressed in this pass.** `paste(_:)` is a two-line
-  override over `insertImage(from:)`, which is what the tests drive directly
-  against a real `NSTextView` and a real `NSPasteboard`. Rows 70–73 are the
-  physical check.
-- **Nothing was rendered on screen.** The image's *size* and the *line height*
-  reserved for it are asserted against a laid-out `NSLayoutManager`; that the
-  drawn pixels land where they should was not captured. Rows 70 and 75.
+What remains manual:
+
+- **The physical ⌘V gesture was not delivered by this desktop automation
+  session.** The menu-bar-only app now handles Command-V directly in the live
+  text view, and both the shortcut recognizer and the general-pasteboard path
+  are tested, but row 70 retains the real-keyboard check.
+- **Clicking the rendered pixels could not be targeted reliably through the
+  borderless Retina window.** Caret-on-image source reveal and moving away to
+  restore the preview are covered by `ImagePasteTests`; row 71 remains the
+  visual mouse check.
 - **Undoing a paste leaves the file on disk.** Deliberate: undo is a text
   operation, and deleting the file would make a redo — or a paste of the same
   image into another note — reference something gone. The orphan is removed with

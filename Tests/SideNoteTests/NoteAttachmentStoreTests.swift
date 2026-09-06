@@ -169,6 +169,15 @@ final class NoteAttachmentStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: resolved.path))
     }
 
+    func testANoteSpecificResolutionRejectsAnotherNotesAttachment() throws {
+        let owner = UUID()
+        let other = UUID()
+        let url = try store.save(imageData: imageData(.png), for: owner)
+
+        XCTAssertNotNil(store.fileURL(forSource: url.absoluteString, belongingTo: owner))
+        XCTAssertNil(store.fileURL(forSource: url.absoluteString, belongingTo: other))
+    }
+
     // MARK: - Deleting a note
 
     func testDeletingANoteRemovesOnlyItsOwnAttachments() throws {

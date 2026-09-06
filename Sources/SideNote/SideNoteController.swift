@@ -143,7 +143,15 @@ public final class SideNoteController {
     public func delete(_ note: Note) {
         materializeUnstoredTabPositions()
         let id = note.id
-        try? store.delete(note)
+        // Attachment deletion is irreversible. Only remove the note's files
+        // after SwiftData has actually accepted the note deletion; otherwise a
+        // transient store failure could leave the note present but its images
+        // gone.
+        do {
+            try store.delete(note)
+        } catch {
+            return
+        }
         reload()
         // Forget the placement and the card size too, so neither dictionary
         // outlives its notes.

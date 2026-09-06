@@ -85,6 +85,9 @@ final class LiveMarkdownTextView: NSTextView {
     struct PreviewImage {
         /// The `![alt](src)` run this stands for.
         let range: NSRange
+        /// The Markdown target identifies the loaded file. Ranges and sizes can
+        /// be identical after switching notes, while the pixels are not.
+        let source: String
         let image: NSImage
         /// Already scaled down to fit the body; never larger than the file.
         let size: CGSize
@@ -203,6 +206,26 @@ final class LiveMarkdownTextView: NSTextView {
     }
 
     // MARK: - Pasting an image
+
+    /// A menu-bar-only SwiftUI app can have no standard Edit > Paste menu for
+    /// AppKit to consume as a key equivalent. In that configuration command-V
+    /// reaches the focused text view as an ordinary key event, so handle the
+    /// standard shortcut here and send it through the same `paste(_:)` path.
+    /// Text remains AppKit's paste because `paste(_:)` falls through when the
+    /// clipboard is not an image.
+    override func keyDown(with event: NSEvent) {
+        if Self.isPasteShortcut(event) {
+            paste(self)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    static func isPasteShortcut(_ event: NSEvent) -> Bool {
+        var modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        modifiers.subtract([.capsLock, .numericPad, .function])
+        return modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "v"
+    }
 
     /// ⌘V of a screen capture or a copied image writes the file and inserts its
     /// Markdown; every other paste is AppKit's, untouched.
@@ -346,17 +369,17 @@ final class LiveMarkdownTextView: NSTextView {
                 fitting: CGSize(width: width, height: Self.imageMaxHeight)
             )
             guard size.width > 0, size.height > 0 else { return nil }
-            return PreviewImage(range: image.range, image: loaded, size: size)
+            return PreviewImage(range: image.range, source: image.source, image: loaded, size: size)
         }
     }
 
     /// The file `source` names, loaded once and remembered. Only this app's own
     /// scheme resolves; see `NoteAttachmentStore.fileURL(for:)`.
     private func attachment(for source: String) -> NSImage? {
+        guard let noteID,
+              let file = attachments?.fileURL(forSource: source, belongingTo: noteID) else { return nil }
         if let cached = imageCache[source] { return cached }
-        let image = attachments
-            .flatMap { $0.fileURL(forSource: source) }
-            .flatMap { NSImage(contentsOf: $0) }
+        let image = NSImage(contentsOf: file)
         // A file that exists but holds no decodable image reads back with no
         // representations; treat it as missing rather than drawing nothing in a
         // reserved space.
@@ -408,7 +431,9 @@ final class LiveMarkdownTextView: NSTextView {
             for index in range.location..<NSMaxRange(range) { next.insert(index) }
         }
         let sameImages = images.count == previewImages.count
-            && zip(images, previewImages).allSatisfy { $0.range == $1.range && $0.size == $1.size }
+            && zip(images, previewImages).allSatisfy {
+                $0.range == $1.range && $0.source == $1.source && $0.size == $1.size
+            }
         guard next != concealed || !sameImages else { return }
         concealed = next
         previewImages = images

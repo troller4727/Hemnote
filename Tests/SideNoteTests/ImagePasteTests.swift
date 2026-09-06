@@ -276,6 +276,38 @@ final class ImagePasteTests: XCTestCase {
         XCTAssertNil(LiveMarkdownTextView.imageData(on: pasteboard))
     }
 
+    func testCommandVIsRecognizedWithoutAnEditMenu() throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: .command,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "v",
+            charactersIgnoringModifiers: "v",
+            isARepeat: false,
+            keyCode: 9
+        ))
+        XCTAssertTrue(LiveMarkdownTextView.isPasteShortcut(event))
+    }
+
+    func testModifiedVIsNotMistakenForPaste() throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [.command, .shift],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "V",
+            charactersIgnoringModifiers: "v",
+            isARepeat: false,
+            keyCode: 9
+        ))
+        XCTAssertFalse(LiveMarkdownTextView.isPasteShortcut(event))
+    }
+
     // MARK: - Preview
 
     private func pasteOne(into textView: LiveMarkdownTextView, size: NSSize = NSSize(width: 60, height: 40)) throws -> String {
@@ -321,6 +353,25 @@ final class ImagePasteTests: XCTestCase {
         XCTAssertEqual(textView.drawnImages.count, 1)
     }
 
+    func testRestylingReplacesAnEqualSizedImageAtTheSameSourceRange() throws {
+        let firstURL = try store.save(imageData: imageData(.png), for: noteID)
+        let secondURL = try store.save(imageData: imageData(.png), for: noteID)
+        let firstSource = firstURL.absoluteString
+        let secondSource = secondURL.absoluteString
+        XCTAssertEqual((firstSource as NSString).length, (secondSource as NSString).length)
+
+        let textView = makeTextView("![](\(firstSource))\n")
+        XCTAssertEqual(textView.drawnImages.first?.source, firstSource)
+
+        // Replacing an image target can keep the same Markdown shape and image
+        // dimensions. The presentation must not keep the previous pixels
+        // merely because range and size match.
+        textView.string = "![](\(secondSource))\n"
+        textView.restyleMarkdown()
+
+        XCTAssertEqual(textView.drawnImages.first?.source, secondSource)
+    }
+
     func testTheTextStorageStillHoldsTheVerbatimSource() throws {
         let textView = makeTextView("")
         _ = try pasteOne(into: textView)
@@ -362,6 +413,15 @@ final class ImagePasteTests: XCTestCase {
             let textView = makeTextView("![a](\(source))")
             XCTAssertTrue(textView.drawnImages.isEmpty, "\(source) must never be loaded")
         }
+    }
+
+    func testAnotherNotesAttachmentIsNotDisplayed() throws {
+        let otherNote = UUID()
+        let url = try store.save(imageData: imageData(.png), for: otherNote)
+        let textView = makeTextView("![](\(url.absoluteString))")
+
+        XCTAssertTrue(textView.drawnImages.isEmpty)
+        XCTAssertFalse(textView.isConcealed(at: 0), "a cross-note reference stays visible as raw source")
     }
 
     /// The mechanism behind drawing a picture without touching the text: the

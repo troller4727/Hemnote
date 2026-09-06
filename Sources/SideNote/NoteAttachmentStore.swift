@@ -121,6 +121,17 @@ public struct NoteAttachmentStore: Sendable {
         return fileURL(for: url)
     }
 
+    /// Resolves `source` only when it belongs to `noteID`.
+    ///
+    /// The general parser above proves that a URL is somewhere inside this
+    /// store. The editor uses this narrower form so hand-editing one note's
+    /// Markdown cannot make it display another note's attachment directory.
+    public func fileURL(forSource source: String, belongingTo noteID: UUID) -> URL? {
+        guard let url = URL(string: source),
+              url.host?.lowercased() == Self.folderName(noteID) else { return nil }
+        return fileURL(for: url)
+    }
+
     // MARK: - Deleting
 
     /// Removes one note's whole attachment directory. Best effort: a note that
