@@ -7,6 +7,7 @@ final class SideNoteControllerTabPlacementTests: XCTestCase {
     private var defaults: UserDefaults!
     private var settings: AppSettings!
     private var store: NoteStore!
+    private var attachments: NoteAttachmentStore!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -15,10 +16,17 @@ final class SideNoteControllerTabPlacementTests: XCTestCase {
         settings = AppSettings(defaults: defaults)
         settings.railPosition = 0.5
         store = try NoteStore(inMemory: true)
+        // A temporary root, so `delete` can never reach the real attachments.
+        attachments = NoteAttachmentStore(
+            root: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suiteName, isDirectory: true)
+        )
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: attachments.root)
+        attachments = nil
         store = nil
         settings = nil
         defaults = nil
@@ -27,7 +35,7 @@ final class SideNoteControllerTabPlacementTests: XCTestCase {
 
     func testCreatingANoteDoesNotMoveExistingLegacyTabs() throws {
         let original = try makeNotes(count: 3)
-        let controller = SideNoteController(settings: settings, store: store)
+        let controller = SideNoteController(settings: settings, store: store, attachments: attachments)
         let before = positions(of: original, in: controller)
 
         controller.newNote()
@@ -40,7 +48,7 @@ final class SideNoteControllerTabPlacementTests: XCTestCase {
 
     func testDeletingANoteDoesNotMoveTheRemainingLegacyTabs() throws {
         let original = try makeNotes(count: 3)
-        let controller = SideNoteController(settings: settings, store: store)
+        let controller = SideNoteController(settings: settings, store: store, attachments: attachments)
         let survivors = [original[0], original[2]]
         let before = positions(of: survivors, in: controller)
 
@@ -52,7 +60,7 @@ final class SideNoteControllerTabPlacementTests: XCTestCase {
 
     func testReorderingNotesDoesNotMoveTheirTabs() throws {
         let original = try makeNotes(count: 3)
-        let controller = SideNoteController(settings: settings, store: store)
+        let controller = SideNoteController(settings: settings, store: store, attachments: attachments)
         let before = positions(of: original, in: controller)
 
         controller.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)

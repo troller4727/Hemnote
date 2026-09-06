@@ -156,6 +156,47 @@ public enum MarkdownEditing {
         )
     }
 
+    /// The edit that drops a pasted image into `text` at `selection`.
+    ///
+    /// The rules are what makes a paste *look* right in a live-preview editor:
+    /// the selection is replaced, the `![](src)` gets a line of its own, and the
+    /// caret lands on the line **after** it. The caret's line is the one showing
+    /// raw Markdown, so leaving the caret on the image line would show the user
+    /// `![](sidenote-attachment://…)` instead of the picture they just pasted.
+    /// When there is text after the insertion point a blank line is opened for
+    /// the caret rather than putting it in front of that text.
+    ///
+    /// Pure, so the caret arithmetic is testable without a pasteboard.
+    public static func imageInsertion(
+        in text: String,
+        selection: NSRange,
+        source: String
+    ) -> MarkdownTextEdit {
+        let string = text as NSString
+        let range = clamp(selection, in: string)
+        let newline: unichar = 0x0A
+
+        let needsOwnLine = range.location > 0 && string.character(at: range.location - 1) != newline
+        let lead = needsOwnLine ? "\n" : ""
+        let markdown = "![](\(source))"
+
+        let tail = NSMaxRange(range)
+        let hasTail = tail < string.length
+        let opensBlankLine = hasTail && string.character(at: tail) != newline
+        let trail = opensBlankLine ? "\n\n" : "\n"
+
+        let replacement = lead + markdown + trail
+        let caret = range.location
+            + (lead as NSString).length
+            + (markdown as NSString).length
+            + 1
+        return MarkdownTextEdit(
+            range: range,
+            replacement: replacement,
+            selection: NSRange(location: caret, length: 0)
+        )
+    }
+
     // MARK: - Insertions
 
     /// Wraps the selection in `marker`, or unwraps it when it is already

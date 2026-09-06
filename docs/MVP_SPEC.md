@@ -340,8 +340,56 @@ always enabled, because the body is always editable.
 - Every transformation is a pure function of `(source, selection)` so the caret
   rules are unit-testable without a text view.
 
-Rich text, images, iCloud sync, and collaboration are explicitly deferred. The
-data model should not prevent adding them later.
+#### Pasted images
+
+⌘V of a macOS screen capture, or of a PNG/TIFF copied from another app, inserts
+that image into the body. This is the one image feature in the MVP; remote
+images, general rich text, and file drag-and-drop remain deferred.
+
+- **What is stored.** The bytes are normalized to PNG and written to
+  `~/Library/Application Support/SideNote/attachments/<note id>/<uuid>.png`.
+  Both path components are UUIDs the app generated, so nothing from the
+  clipboard ever reaches the file system as a path. Nothing binary goes into the
+  SwiftData store and the schema is unchanged.
+- **What the note holds.** Only Markdown source, exactly as before:
+  `![](sidenote-attachment://<note id>/<uuid>.png)`. The scheme is the app's own,
+  so a body cannot name an arbitrary path.
+- **Where it lands.** The insertion replaces the selection, takes a line of its
+  own, and leaves the caret on the line **below** it - the caret's line is the
+  one showing raw Markdown, so a caret left on the image line would show its
+  source instead of the picture.
+- **When it fails.** A clipboard that cannot be read, an image that will not
+  encode, or a disk that will not take the file leaves the body byte for byte
+  unchanged. Nothing is written to the note until the file is safely on disk.
+- **Everything else pastes as it always did.** A pasteboard offering plain text
+  is never treated as an image, so ordinary paste is untouched.
+- The insertion goes through the same `shouldChangeText`/`didChangeText` path as
+  typing: **one** step of ⌘Z and **one** autosave.
+- Deleting a note removes that note's whole attachment directory, after the same
+  containment check every read goes through.
+
+#### Images in the live preview
+
+An image line follows the same rule as every other construct: off the caret's
+line it is presentation, on the caret's line it is source.
+
+- Off the caret's line, the whole `![](…)` run's glyphs are suppressed, the line
+  fragment is grown to the image's height, and the picture is drawn there,
+  scaled down to the body width with its aspect ratio kept and capped in height.
+  An image smaller than the body is never blown up.
+- On the caret's line the run is raw Markdown again, directly editable.
+- This is a transient TextKit presentation. The text storage always holds the
+  verbatim source, so a caret offset is still a source offset and ⌘Z is
+  unaffected.
+- **Only the app's own attachments load.** `http`, `https`, arbitrary `file:`
+  URLs, anything that is not `<uuid>/<uuid>.png`, and anything that resolves
+  outside the attachment root all load nothing - the run simply stays visible as
+  the raw Markdown it is. There is no network access at any point.
+- A missing or corrupt file behaves the same way: the source is shown, nothing
+  crashes.
+
+Rich text, remote images, file drag-and-drop, iCloud sync, and collaboration are
+explicitly deferred. The data model should not prevent adding them later.
 
 ## App shell and settings
 

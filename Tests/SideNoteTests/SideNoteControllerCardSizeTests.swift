@@ -9,6 +9,7 @@ final class SideNoteControllerCardSizeTests: XCTestCase {
     private var defaults: UserDefaults!
     private var settings: AppSettings!
     private var store: NoteStore!
+    private var attachments: NoteAttachmentStore!
     private var controller: SideNoteController!
     private var notes: [Note] = []
 
@@ -18,18 +19,25 @@ final class SideNoteControllerCardSizeTests: XCTestCase {
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         settings = AppSettings(defaults: defaults)
         store = try NoteStore(inMemory: true)
+        // A temporary root, so `delete` can never reach the real attachments.
+        attachments = NoteAttachmentStore(
+            root: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suiteName, isDirectory: true)
+        )
     }
 
     /// Two notes and a controller over them. Built per test rather than in
     /// `setUp`, which is not main-actor isolated.
     private func makeNotes() throws {
         notes = try (0..<2).map { try store.createNote(title: "Note \($0)") }
-        controller = SideNoteController(settings: settings, store: store)
+        controller = SideNoteController(settings: settings, store: store, attachments: attachments)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
         controller = nil
+        try? FileManager.default.removeItem(at: attachments.root)
+        attachments = nil
         store = nil
         settings = nil
         defaults = nil

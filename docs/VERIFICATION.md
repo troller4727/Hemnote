@@ -9,7 +9,8 @@ tab-click toggle, and the evenly rounded card, then
 per-note resizable card, then `sidenote-live-markdown-claude` for the
 always-editable live Markdown body that replaced the preview pane, then
 `sidenote-obisidian-enter-claude` for the Obsidian-style conceal/reveal preview
-and Enter-continues-the-list.
+and Enter-continues-the-list, then `sidenote-image-paste-claude-v2` for pasting
+a screen capture or a copied image into the body.
 
 ## Automated — completed
 
@@ -19,7 +20,7 @@ All commands run from a clean checkout of this worktree.
 | --- | --- |
 | `xcodegen generate` | Created `SideNote.xcodeproj` |
 | `xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **`, no warnings from `Sources/` |
-| `xcodebuild ... test` | Passed — 459 tests discovered, 458 passed, 1 foreground-only AppKit test skipped, 0 failures (387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
+| `xcodebuild ... test` | Passed — 524 tests discovered, 523 passed, 1 foreground-only AppKit test skipped, 0 failures (459 before pasted images, 387 before conceal/reveal and Enter, 343 before the live Markdown body, 294 before preview checklists and the resizable card, 257 before independent tab placement, 226 before the draggable rail placement, 173 before the compact-card change) |
 | `xcodebuild ... analyze` | `** ANALYZE SUCCEEDED **`, no analyzer findings |
 | `git diff --check` | Clean, no output |
 
@@ -1018,3 +1019,160 @@ automated run cannot see:
 - **Fenced-block Return was not physically pressed.** Checklist continuation,
   empty-item exit, ordered continuation, and undo used physical keys; the fenced
   path remains covered by the pure and live-view tests.
+
+## Pasting a screen capture or a copied image
+
+Branch `sidenote-image-paste-claude-v2`, based on `ae86a22`. One user-visible
+change: ⌘V of a macOS screen capture, or of a PNG/TIFF copied from another app,
+inserts that picture into the note body and the body shows it.
+
+This deliberately narrows the "images are out of scope" line that `AGENTS.md`,
+`docs/MVP_SPEC.md`, and `README.md` all carried, at the user's request. It is
+narrowed, not lifted: what is now in scope is a **local paste, stored as a file,
+referenced from the body as ordinary `![](…)` Markdown source**. Remote images,
+general rich text, and file drag-and-drop stay out of scope, and all four
+documents now say so. Nothing binary went into the SwiftData store and the
+schema is unchanged, so the property those lines were protecting - no rich text
+in the model, no migration - is intact.
+
+### What actually changed
+
+- `Sources/SideNote/NoteAttachmentStore.swift` — new. Where an image is written,
+  and the only thing that decides which URLs a body may load.
+- `Sources/SideNote/Markdown.swift` — `![alt](src)` is now one span in the same
+  scan that already found links, and `MarkdownStyler.images(in:)` reads it back
+  out. `concealedRanges` gained a `hidingImages:` argument.
+- `Sources/SideNote/MarkdownEditing.swift` — `imageInsertion(in:selection:source:)`,
+  the pure caret arithmetic of a paste.
+- `Sources/SideNote/MarkdownTextView.swift` — ⌘V of an image, loading an
+  attachment, the line height an image reserves, and drawing it.
+- `Sources/SideNote/SideNoteController.swift`, `NoteCardView.swift` — the note id
+  and the store reach the editor; deleting a note deletes its images.
+- `Sources/SideNote/NoteStore.swift` — `defaultDirectory()` is `nonisolated`, so
+  the attachment root can be derived without hopping to the main actor.
+
+### Proven automatically
+
+| Requirement | Suite | Tests |
+| --- | --- | --- |
+| PNG and TIFF pasteboard data both store as PNG, under generated UUID names that never collide, with a refused save writing nothing | `NoteAttachmentStoreTests` | 30 |
+| Internal URLs resolve and stay contained; `http`, `https`, `file:`, `data:`, bare paths, traversal, extra components, non-UUID names, and non-`.png` extensions all resolve to nothing | `NoteAttachmentStoreTests` | `testExternalAndArbitraryFileURLsResolveToNothing`, `testPathTraversalDoesNotEscapeTheRoot`, `testOnlyGeneratedUUIDNamesResolve`, `testContainmentRejectsTheRootItselfAndItsSiblings` |
+| Deleting a note removes only that note's attachment directory | `NoteAttachmentStoreTests`, `ImagePasteTests` | `testDeletingANoteRemovesOnlyItsOwnAttachments`, `testDeletingANoteRemovesTheImagesItOwned` |
+| The image Markdown parser, its UTF-16 ranges across astral characters, and what it refuses (links, bare `!`, unclosed runs, fenced code) | `MarkdownImageTests` | 21 |
+| Preview conceals a loaded image whole; the caret's line stays raw; an image that did not load stays entirely raw | `MarkdownImageTests` | `testALoadedImageOffTheCaretsLineIsConcealedWhole`, `testTheCaretsOwnImageLineStaysRawEvenWhenItLoaded`, `testAnImageThatDidNotLoadStaysEntirelyRaw`, `testAnUnfocusedNoteConcealsItsLoadedImages` |
+| The insertion replaces the selection, takes its own line, and leaves the caret on a blank line below | `MarkdownImageTests` | `testPastingIntoAnEmptyNoteLeavesTheCaretOnTheLineBelow`, `testPastingMidLineOpensAnOwnLineForTheImage`, `testPastingAtTheStartOfALineAddsNoLeadingBreak`, `testTheCaretLineIsBlankSoTheImageIsVisibleImmediately`, `testPastingReplacesTheSelection` |
+| The live paste: the file is written under this note, two pastes are two files, the picture is drawn at once, ⌘Z is one step, autosave fires once | `ImagePasteTests` | 14 |
+| Plain text paste is untouched, including a pasteboard carrying both text and an image | `ImagePasteTests` | `testPlainTextPasteIsLeftToAppKit`, `testAPasteboardCarryingBothTextAndAnImagePastesTheText` |
+| Every failure path leaves the body byte for byte unchanged | `ImagePasteTests` | `testAnUnreadableImagePasteLeavesTheBodyUntouched`, `testASaveThatCannotWriteLeavesTheBodyUntouched`, `testAReadOnlyViewRefusesAnImagePaste`, `testAViewWithNoNoteRefusesAnImagePaste` |
+| A missing or corrupt file falls back to raw source without crashing; external and traversing URLs are never loaded | `ImagePasteTests` | `testAMissingFileFallsBackToTheRawSourceWithoutCrashing`, `testACorruptFileFallsBackToTheRawSource`, `testExternalAndTraversingURLsAreNeverLoaded` |
+| Scaling: fitted to the body width, capped in height, aspect ratio kept, never blown up, safe on degenerate sizes | `ImagePasteTests` | `testAWideImageIsScaledDownToTheBodyKeepingItsRatio`, `testATallImageIsCappedByHeightAndStillKeepsItsRatio`, `testASmallImageIsNeverBlownUp`, `testDisplaySizeIsSafeOnDegenerateInput` |
+| The line an image stands on is laid out tall enough to hold it, and a text-only note's lines are unaffected | `ImagePasteTests` | `testTheImagesLineIsLaidOutTallEnoughToHoldIt`, `testATextOnlyNoteLeavesLineHeightsAlone` |
+| Checklists, Enter continuation, and the rest of the live Markdown behavior still work with an image in the note | `ImagePasteTests` | `testTheOtherLiveMarkdownBehaviorSurvivesAnImageInTheNote` |
+| Nothing above touches a real note or the default store | all three suites | Every suite builds its own temporary root and its own named `NSPasteboard`; the two controller suites that call `delete` now inject a temporary attachment root as well |
+
+### Deliberate design decisions
+
+- **The body still holds only source.** A paste writes `![](sidenote-attachment://…)`
+  and nothing else. There is no rich text, no attachment run, and no second
+  model — `Note.body` is the same verbatim Markdown string it always was, and
+  the SwiftData schema is untouched.
+- **Every path component is a UUID the app minted.** The note folder is the note
+  id and the file name is a fresh UUID, so nothing from the clipboard — a name,
+  a hint, a suggested extension — ever reaches the file system as a path
+  component. The uniqueness test pastes identical bytes eight times and requires
+  eight files.
+- **The scheme is the security boundary, and containment is the second lock.**
+  `sidenote-attachment://<uuid>/<uuid>.png` is the only shape that resolves;
+  `..` is not a UUID, so traversal fails at the parse. The resolved path is then
+  required to sit strictly under the root, with both sides standardized and
+  symlink-resolved so `/var` and `/private/var` cannot disagree. There is no
+  network code anywhere in the app, so an `http` URL is not merely refused —
+  there is nothing that could fetch it.
+- **Everything is normalized to PNG.** A screen capture arrives as PNG and a
+  copied image often as TIFF; storing one format means the reader has exactly
+  one thing to trust. `NSBitmapImageRep` does the conversion, which is AppKit —
+  no new dependency.
+- **Nothing is written to the note until the file is on disk.** `save` throws
+  rather than returning `nil`, and the insertion happens only after it returns a
+  URL. An unreadable clipboard, an image that will not encode, and a disk that
+  will not take it are three separate tests, all asserting the body is unchanged.
+- **Text always wins over an image.** A pasteboard offering `.string` is never
+  treated as an image, so ordinary paste keeps AppKit's behavior exactly. A
+  macOS screen capture and an image copied from Preview or a browser carry PNG
+  or TIFF and no string, which is the case this takes.
+- **Rendering is line height plus drawing, not an attachment.** An
+  `NSTextAttachment` needs a `U+FFFC` in the text, which is the source rewrite
+  this whole design refuses. Instead the run's glyphs are suppressed by the
+  concealment mechanism that already exists, the line fragment is grown in
+  `shouldSetLineFragmentRect`, and `draw(_:)` paints the picture into the space
+  that reserved — the same trick the drawn checkbox already uses, one layer
+  further out. The text storage is byte for byte the source at every moment.
+- **Whether an image loads is not a pure question, so it is passed in.**
+  `concealedRanges` gained `hidingImages:` rather than trying to touch the file
+  system. A run the view could not load stays entirely raw, delimiters and all,
+  so a broken image is something you can read and fix rather than a blank line.
+- **The caret is placed below the image on purpose.** The caret's line shows raw
+  Markdown; a caret left on the image line would show
+  `![](sidenote-attachment://…)` instead of the picture just pasted. A blank line
+  is opened for it when there is text after the insertion point.
+- **The attachment root is injected.** `SideNoteController` takes it, defaulting
+  to the real location. Every test in the three new suites, and the two existing
+  controller suites that call `delete`, pass a temporary root, so no test can
+  read or remove a real note's images.
+- **Loaded images are cached, misses included.** A body pointing at a missing
+  file would otherwise stat the disk on every keystroke. Every stored name is a
+  fresh UUID, so a cached hit can never go stale.
+- **A card resize re-derives the fitted size.** Container width is not a text
+  change, so `setFrameSize` restyles when the available width actually changed
+  and there is an image to refit.
+
+### Runtime data safety
+
+- The three new suites write only under
+  `FileManager.default.temporaryDirectory/SideNote…-<uuid>/` and delete it in
+  teardown.
+- Each `ImagePasteTests` case creates its own `NSPasteboard(name:)` and releases
+  it; the general pasteboard is never read or cleared.
+- `NoteAttachmentStore.defaultRoot()` is never called from a test. The two
+  controller suites that call `delete` were changed to inject a temporary root
+  precisely so `removeAttachments(for:)` cannot reach the real tree.
+- No new permission, no network, no protected API. The
+  `grep -rniE 'AXIsProcessTrusted|…|URLSession|NSURLConnection|Network\.'`
+  structural check above still returns no matches.
+
+### Manual acceptance checklist — new rows
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 70 | ⌘⇧4 then ⌘V shows the screenshot | **Not run — new** | Take a region capture to the clipboard (⌘⌃⇧4), click into a note body, press ⌘V. The picture appears immediately, scaled to the card width, with the caret on the line below it. |
+| 71 | The caret on the image line shows its Markdown | **Not run — new** | Click on the drawn image's line. The raw `![](sidenote-attachment://…)` appears and is editable; moving off it brings the picture back. |
+| 72 | A copied image from another app pastes | **Not run — new** | Copy an image in Preview or Safari (TIFF/PNG), paste into a note. Same result; the stored file is a `.png`. |
+| 73 | Ordinary text paste is unchanged | **Not run — new** | Copy text from any app and paste. The text is inserted exactly as before; no file is written under `attachments/`. |
+| 74 | One ⌘Z takes a paste back | **Not run — new** | Paste an image, press ⌘Z once. The whole insertion is gone. (The orphaned file staying on disk is by design; see below.) |
+| 75 | Resizing the card refits the image | **Not run — new** | Drag the card's resize grip. The picture rescales to the new width, keeping its ratio. |
+| 76 | Deleting the note deletes its images | **Not run — new** | Paste an image, note the folder under `~/Library/Application Support/SideNote/attachments/`, delete the note, confirm the folder is gone. |
+| 77 | A broken reference is readable, not blank | **Not run — new** | Remove an attachment file by hand and reopen the note. The line shows its raw Markdown rather than a gap. |
+| 78 | An image survives a relaunch | **Not run — new** | Paste an image, quit SideNote, relaunch, open the note. The picture is still drawn. |
+
+### Not runtime-verified
+
+The 524-test run covers the store, the parser, the caret arithmetic, the paste,
+the undo and autosave counts, the fallbacks, the scaling, and the reserved line
+height. What it cannot see:
+
+- **No physical ⌘V was pressed in this pass.** `paste(_:)` is a two-line
+  override over `insertImage(from:)`, which is what the tests drive directly
+  against a real `NSTextView` and a real `NSPasteboard`. Rows 70–73 are the
+  physical check.
+- **Nothing was rendered on screen.** The image's *size* and the *line height*
+  reserved for it are asserted against a laid-out `NSLayoutManager`; that the
+  drawn pixels land where they should was not captured. Rows 70 and 75.
+- **Undoing a paste leaves the file on disk.** Deliberate: undo is a text
+  operation, and deleting the file would make a redo — or a paste of the same
+  image into another note — reference something gone. The orphan is removed with
+  the note. A sweep of files no body references is the upgrade path if pasted
+  images ever become common enough for it to matter.
+- **Very large images are untested at scale.** A capture of a 6K display is a
+  few megabytes; the store writes it whole and the view loads it whole, scaled
+  only for display. Downsampling on write is the upgrade path if that becomes a
+  problem.

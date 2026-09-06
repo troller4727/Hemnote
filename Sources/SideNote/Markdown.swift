@@ -20,6 +20,9 @@ public enum MarkdownStyleRole: Equatable, Sendable {
     case link
     /// A link's URL, between the parentheses.
     case linkTarget
+    /// A whole `![alt](src)` run, carrying the UTF-16 range of its `src` so the
+    /// image list needs no second scan of the line.
+    case image(target: NSRange)
     /// A syntax marker that stays visible but is pushed into the background:
     /// the `#`, the `**`, the backticks, the `>`, the brackets.
     case syntax
@@ -80,6 +83,23 @@ public struct MarkdownListItem: Equatable, Sendable {
     }
 }
 
+/// One `![alt](src)` in the source: the whole run, and what it points at.
+///
+/// The range is what preview replaces with a picture and what the caret's line
+/// hands back as raw text, so it is the run *including* both delimiters.
+public struct MarkdownImage: Equatable, Sendable {
+    /// The whole `![alt](src)` run.
+    public let range: NSRange
+    /// The text between the parentheses, verbatim - it is only ever a candidate
+    /// until `NoteAttachmentStore` says it resolves.
+    public let source: String
+
+    public init(range: NSRange, source: String) {
+        self.range = range
+        self.source = source
+    }
+}
+
 /// Turns Markdown source into display spans over that same source.
 ///
 /// Pure and deterministic: same string in, same spans out, no locale or
@@ -109,6 +129,15 @@ public enum MarkdownStyler {
         spans(in: source).compactMap { span in
             guard case .taskMarker(let isChecked) = span.role else { return nil }
             return MarkdownTaskMarker(isChecked: isChecked, markerOffset: span.range.location + 1)
+        }
+    }
+
+    /// Every image in `source`, in document order.
+    public static func images(in source: String) -> [MarkdownImage] {
+        let text = source as NSString
+        return spans(in: source).compactMap { span in
+            guard case .image(let target) = span.role else { return nil }
+            return MarkdownImage(range: span.range, source: text.substring(with: target))
         }
     }
 
@@ -191,10 +220,22 @@ public enum MarkdownStyler {
     /// lines `selection` touches, which stay raw so they can be edited as the
     /// source they are. Ordinary list bullets and numbers remain visible.
     ///
+    /// `hidingImages` holds the start offsets of the `![alt](src)` runs the view
+    /// has actually loaded a picture for. Those runs are concealed whole, so the
+    /// drawn image stands in their place; an image the view could *not* load -
+    /// a missing or corrupt file, an `http` URL, anything outside the store -
+    /// is left entirely raw, delimiters and all, so it can be read and fixed.
+    /// That is why the decision is passed in rather than derived here: whether a
+    /// file loads is not something a pure function of the source can know.
+    ///
     /// Pass `nil` for `selection` - an unfocused editor - to conceal the whole
     /// note. Nothing here rewrites a character: these are ranges the AppKit side
     /// draws as zero-width, so every offset in them is still a source offset.
-    public static func concealedRanges(in source: String, revealing selection: NSRange?) -> [NSRange] {
+    public static func concealedRanges(
+        in source: String,
+        revealing selection: NSRange?,
+        hidingImages: Set<Int> = []
+    ) -> [NSRange] {
         let text = source as NSString
         let allSpans = spans(in: source)
         let revealed = selection.map { range -> NSRange in
@@ -206,7 +247,20 @@ public enum MarkdownStyler {
             guard case .taskMarker = span.role else { return nil }
             return text.lineRange(for: NSRange(location: span.range.location, length: 0))
         }
+        let imageRanges = allSpans.compactMap { span -> NSRange? in
+            guard case .image = span.role else { return nil }
+            return span.range
+        }
         return allSpans.filter { span in
+            if case .image = span.role {
+                guard hidingImages.contains(span.range.location) else { return false }
+                return revealed.map { NSIntersectionRange(span.range, $0).length == 0 } ?? true
+            }
+            // A marker inside an image run belongs to that run, not to itself:
+            // either the whole run became a picture above, or it stays raw.
+            if imageRanges.contains(where: { NSIntersectionRange(span.range, $0).length > 0 }) {
+                return false
+            }
             switch span.role {
             case .syntax, .linkTarget: break
             case .listMarker:
@@ -326,6 +380,21 @@ public enum MarkdownStyler {
                         emit(.syntax, NSRange(location: index, length: 1))
                         emit(.syntax, NSRange(location: close, length: 1))
                         index = close + 1
+                        continue
+                    }
+
+                // `![alt](src)` is one run: the picture stands for the whole
+                // thing, so it is matched before the `[` that follows can be
+                // taken for a link on its own.
+                case .bang:
+                    if index + 1 < end, text.character(at: index + 1) == .leftBracket,
+                       let link = link(from: index + 1, to: end) {
+                        emit(.image(target: link.target), NSRange(location: index, length: link.end - index))
+                        emit(.syntax, NSRange(location: index, length: 2))
+                        emit(.syntax, NSRange(location: NSMaxRange(link.label), length: 2))
+                        emit(.linkTarget, link.target)
+                        emit(.syntax, NSRange(location: link.end - 1, length: 1))
+                        index = link.end
                         continue
                     }
 
@@ -631,6 +700,7 @@ public enum MarkdownChecklist {
 private extension unichar {
     static let tab: unichar = 0x09
     static let space: unichar = 0x20
+    static let bang: unichar = 0x21
     static let hash: unichar = 0x23
     static let leftParen: unichar = 0x28
     static let rightParen: unichar = 0x29

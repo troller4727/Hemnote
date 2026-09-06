@@ -16,7 +16,11 @@ public final class NoteStore {
     public let storeURL: URL?
 
     /// `~/Library/Application Support/SideNote`, created on demand.
-    public static func defaultDirectory() throws -> URL {
+    ///
+    /// `nonisolated`: a `FileManager` lookup reads no actor state, and the
+    /// attachment store needs the same directory without hopping to the main
+    /// actor for it.
+    public nonisolated static func defaultDirectory() throws -> URL {
         try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,

@@ -85,7 +85,12 @@ struct NoteCardView: View {
     /// mode: the Markdown is styled where it is typed, so the caret, the
     /// selection, and the footer's insertions work at every moment.
     private func body(for note: Note) -> some View {
-        MarkdownTextView(text: $note.body, box: editor)
+        MarkdownTextView(
+            text: $note.body,
+            box: editor,
+            noteID: note.id,
+            attachments: controller.attachments
+        )
             .padding(.horizontal, 8)
             .onChange(of: note.body) { controller.touch(note) }
     }

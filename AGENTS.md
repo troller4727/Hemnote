@@ -3,7 +3,13 @@
 ## Product source of truth
 
 Read `docs/MVP_SPEC.md` before changing product behavior. Do not expand the MVP
-with cloud sync, accounts, AI features, rich text, images, or analytics.
+with cloud sync, accounts, AI features, rich text, or analytics.
+
+Images are in scope in exactly one narrow form: a macOS screen capture or a
+copied PNG/TIFF pasted with ⌘V into the body. It is stored as a PNG file the app
+owns and referenced from the body as ordinary `![](…)` Markdown source, so there
+is still no rich text and nothing binary in the store. Remote images, general
+rich text, and file drag-and-drop stay out of scope.
 
 Markdown is in scope: the note body stays verbatim Markdown source in one
 always-editable `NSTextView`, with transient attributes styling that source in
@@ -35,7 +41,10 @@ concealed and what Enter continues in the pure UTF-16 model, not in the view.
   it.
 - Keep edge classification and panel geometry in pure, unit-testable types.
 - Keep AppKit window lifecycle out of SwiftUI view bodies.
-- All user data is local. Do not add network dependencies or telemetry.
+- All user data is local. Do not add network dependencies or telemetry. An
+  image in a body loads only through the app's own `sidenote-attachment` scheme
+  and only from inside the attachment root; `http`, `https`, and arbitrary
+  `file:` URLs must never be fetched.
 - Do not request Accessibility, Input Monitoring, or Screen Recording permission.
 - Add accessibility identifiers to controls needed for UI verification.
 - Track `project.yml`; regenerate the Xcode project deterministically.

@@ -224,6 +224,28 @@ back byte for byte, and two items reading the same words tick independently,
 because each box is identified by where it sits in the source rather than by
 what it says. It goes through the ordinary editing path, so ⌘Z undoes it.
 
+**Paste a screenshot.** Take a macOS screen capture (or copy an image out of
+another app) and press ⌘V in the note body. The picture is saved as a PNG the app
+owns and the note gains one line of ordinary Markdown -
+`![](sidenote-attachment://…)`. It shows as the image right away: the insertion
+takes a line of its own and the caret lands on the line below it, because the
+caret's line is the one that shows raw source. Put the caret back on that line
+and you get the Markdown again, to edit or delete like any other text.
+
+Files live in `~/Library/Application Support/SideNote/attachments/<note>/<file>.png`,
+both names generated UUIDs, and deleting a note deletes its images with it.
+Nothing binary goes into the note database. A paste that cannot be read or
+cannot be written leaves your note exactly as it was, and one ⌘Z takes a
+successful one back.
+
+Only SideNote's own attachments are ever loaded. A body pointing at `http`,
+`https`, or any other file on your Mac loads nothing and simply shows its
+Markdown - there is still no network access anywhere in the app. A picture whose
+file is missing or damaged shows its Markdown too, rather than failing.
+
+Ordinary text paste is untouched: a clipboard carrying text is never treated as
+an image.
+
 ## Layout
 
 | Path | Role |
@@ -234,9 +256,10 @@ what it says. It goes through the ordinary editing path, so ⌘Z undoes it.
 | `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
 | `Sources/SideNote/PanelCoordinator.swift` | Lifecycle and slide animation for the per-tab and card `NSPanel`s only |
 | `Sources/SideNote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
-| `Sources/SideNote/Markdown.swift` | The pure UTF-16 source-to-style-span model (`MarkdownStyler`), the ranges preview conceals, the list item a line begins, and the one-character checkbox toggle (`MarkdownChecklist`) |
-| `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules, and the pure Enter-continues-the-list edit |
-| `Sources/SideNote/MarkdownTextView.swift` | The always-editable, live-styled `NSTextView` body: the span-to-attribute applier, the glyph suppression that conceals markers off the caret's line, the drawn checkboxes, Enter-continues-the-list, the task-box click bridge, and the bridge that applies an insertion at the live caret |
+| `Sources/SideNote/Markdown.swift` | The pure UTF-16 source-to-style-span model (`MarkdownStyler`), the images a body carries, the ranges preview conceals, the list item a line begins, and the one-character checkbox toggle (`MarkdownChecklist`) |
+| `Sources/SideNote/MarkdownEditing.swift` | Pure Markdown source insertions and their caret rules, the pure Enter-continues-the-list edit, and the pure pasted-image insertion |
+| `Sources/SideNote/NoteAttachmentStore.swift` | Where a pasted image is written, under generated UUID names, and the parse-then-contain check that decides which URLs a body may load at all. The root is injectable, so tests never touch the real one |
+| `Sources/SideNote/MarkdownTextView.swift` | The always-editable, live-styled `NSTextView` body: the span-to-attribute applier, the glyph suppression that conceals markers off the caret's line, the drawn checkboxes, the drawn images and the line height they reserve, ⌘V of an image, Enter-continues-the-list, the task-box click bridge, and the bridge that applies an insertion at the live caret |
 | `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation, including the per-note tab placements and card sizes |
 | `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
 | `Sources/SideNote/NoteTabView.swift` | One tab window's content, and the one gesture that separates a click, a tab drag, and an `Option` reorder |
@@ -246,8 +269,10 @@ what it says. It goes through the ordinary editing path, so ⌘Z undoes it.
 
 ## Scope
 
-Rich text, images, iCloud sync, collaboration, accounts, and analytics are
-explicitly out of scope for the MVP. Checklists are Markdown source (`- [ ]`)
-whose box is clickable in place; there is no separate task model, no due dates,
-and no completion state outside the note's own text. Markdown is limited to the
-local live editing described above.
+Rich text, remote images, file drag-and-drop, iCloud sync, collaboration,
+accounts, and analytics are explicitly out of scope for the MVP. Checklists are
+Markdown source (`- [ ]`) whose box is clickable in place; there is no separate
+task model, no due dates, and no completion state outside the note's own text.
+Images are in scope only as a local ⌘V paste stored as a file and referenced from
+the body as `![](…)` source - there is no rich text and nothing binary in the
+note database. Markdown is limited to the local live editing described above.

@@ -11,6 +11,9 @@ import SwiftUI
 public final class SideNoteController {
     public let settings: AppSettings
     public let store: NoteStore
+    /// Where pasted images live. Injected so a test never writes into - or
+    /// deletes out of - the real Application Support tree.
+    public let attachments: NoteAttachmentStore
 
     public private(set) var notes: [Note] = []
     public private(set) var state: PanelState = .hidden
@@ -29,9 +32,14 @@ public final class SideNoteController {
     /// size across, exactly like `draggedTab`.
     @ObservationIgnored private var resizingCard: (id: UUID, size: CGSize)?
 
-    public init(settings: AppSettings, store: NoteStore) {
+    public init(
+        settings: AppSettings,
+        store: NoteStore,
+        attachments: NoteAttachmentStore = .standard()
+    ) {
         self.settings = settings
         self.store = store
+        self.attachments = attachments
         reload()
     }
 
@@ -141,6 +149,9 @@ public final class SideNoteController {
         // outlives its notes.
         settings.setTabPosition(nil, for: id)
         settings.setCardSize(nil, for: id)
+        // The note's images are its own; nothing else can reference them,
+        // because the only URL that resolves to one names this note's folder.
+        attachments.removeAttachments(for: id)
         dispatch(.noteDeleted(id))
         // The remaining tabs keep their materialized positions; refresh only
         // removes the deleted window and keeps the selected card aligned.

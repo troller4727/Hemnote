@@ -60,13 +60,50 @@ final class LiveMarkdownTextView: NSTextView {
         didSet { if revealsCaretLine != oldValue { restyleMarkdown() } }
     }
 
+    /// The note being edited, and where its pasted images live. Both are `nil`
+    /// only in the moment before the representable configures the view; a paste
+    /// with either missing falls through to AppKit's own handling.
+    var noteID: UUID?
+    var attachments: NoteAttachmentStore?
+
     /// UTF-16 indexes whose glyphs are suppressed.
     ///
     /// `nonisolated(unsafe)` only because `NSLayoutManagerDelegate` carries no
-    /// main-actor annotation: this is written from `conceal(_:)` on the main
-    /// actor and read during a text view's layout pass, which is also the main
-    /// thread.
+    /// main-actor annotation: this is written from `present(concealing:images:)`
+    /// on the main actor and read during a text view's layout pass, which is
+    /// also the main thread.
     private nonisolated(unsafe) var concealed: Set<Int> = []
+
+    /// The images drawn in place of their Markdown source right now.
+    ///
+    /// Presentation only, exactly like `concealed`: the run is still in the text
+    /// storage, character for character. `nonisolated(unsafe)` for the same
+    /// reason - the layout manager delegate reads it on the main thread.
+    private nonisolated(unsafe) var previewImages: [PreviewImage] = []
+
+    /// One loaded attachment and the box it is drawn in.
+    struct PreviewImage {
+        /// The `![alt](src)` run this stands for.
+        let range: NSRange
+        let image: NSImage
+        /// Already scaled down to fit the body; never larger than the file.
+        let size: CGSize
+    }
+
+    /// Loaded attachments, keyed by their Markdown target.
+    ///
+    /// A miss is cached too: a body pointing at a missing file would otherwise
+    /// stat the disk on every keystroke. Every stored name is a fresh UUID, so
+    /// a hit can never go stale.
+    private var imageCache: [String: NSImage?] = [:]
+
+    /// Blank space above and below a drawn image, in points. `nonisolated`
+    /// because the layout-manager delegate, which is not annotated for the main
+    /// actor, reserves that space.
+    private nonisolated static let imagePadding: CGFloat = 6
+    /// The tallest an image is ever drawn, so a long screenshot cannot push the
+    /// rest of the note off the card.
+    nonisolated static let imageMaxHeight: CGFloat = 260
 
     /// The line whose source is currently revealed, or `nil` when the whole note
     /// is in preview.
@@ -99,7 +136,15 @@ final class LiveMarkdownTextView: NSTextView {
         MarkdownStyleApplier.apply(to: storage, ink: markdownInk, revealing: revealed)
         storage.endEditing()
         if selectedRanges != selection { selectedRanges = selection }
-        conceal(MarkdownStyler.concealedRanges(in: storage.string, revealing: revealed))
+        let images = loadedImages()
+        present(
+            concealing: MarkdownStyler.concealedRanges(
+                in: storage.string,
+                revealing: revealed,
+                hidingImages: Set(images.map(\.range.location))
+            ),
+            images: images
+        )
         // Typing always starts plain; the next restyle gives the new characters
         // whatever role they earned. Without this the caret inherits the
         // heading font it was left sitting in.
@@ -155,6 +200,66 @@ final class LiveMarkdownTextView: NSTextView {
         textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
         didChangeText()
         return true
+    }
+
+    // MARK: - Pasting an image
+
+    /// ⌘V of a screen capture or a copied image writes the file and inserts its
+    /// Markdown; every other paste is AppKit's, untouched.
+    override func paste(_ sender: Any?) {
+        guard insertImage(from: .general) else {
+            super.paste(sender)
+            return
+        }
+    }
+
+    /// Saves the image on `pasteboard` and inserts `![](…)` at the selection,
+    /// returning whether it did.
+    ///
+    /// Nothing is written to the body until the file is safely on disk, so a
+    /// clipboard this cannot read, an image that will not encode, and a disk
+    /// that will not take it all leave the note exactly as it was.
+    ///
+    /// The edit goes through `shouldChangeText`/`didChangeText` exactly as
+    /// typing does, so the paste is one step of ⌘Z and one autosave.
+    @discardableResult
+    func insertImage(from pasteboard: NSPasteboard) -> Bool {
+        guard isEditable, !hasMarkedText(), let noteID, let attachments,
+              let data = Self.imageData(on: pasteboard),
+              let url = try? attachments.save(imageData: data, for: noteID) else { return false }
+
+        let edit = MarkdownEditing.imageInsertion(
+            in: string,
+            selection: selectedRange(),
+            source: url.absoluteString
+        )
+        guard shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return false }
+        // Inside the same change transaction, so undo restores the selection
+        // that was current when the change ended.
+        textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
+        setSelectedRange(edit.selection)
+        didChangeText()
+        return true
+    }
+
+    /// The image bytes on `pasteboard`, or `nil` when this paste is not one.
+    ///
+    /// A pasteboard offering plain text is never treated as an image, so copying
+    /// text out of an app that also advertises a picture of it still pastes the
+    /// text. A macOS screen capture and an image copied from Preview or a
+    /// browser carry PNG or TIFF and no string, which is exactly the case this
+    /// takes.
+    ///
+    /// ponytail: PNG and TIFF only, and text always wins. Both are what a Mac
+    /// clipboard actually carries for a captured or copied image; widen this
+    /// only if a real source turns up that neither covers.
+    static func imageData(on pasteboard: NSPasteboard) -> Data? {
+        let types = pasteboard.types ?? []
+        guard !types.contains(.string) else { return nil }
+        for type in [NSPasteboard.PasteboardType.png, .tiff] where types.contains(type) {
+            if let data = pasteboard.data(forType: type) { return data }
+        }
+        return nil
     }
 
     // MARK: - Enter continues the list
@@ -216,17 +321,97 @@ final class LiveMarkdownTextView: NSTextView {
         )
     }
 
+    // MARK: - Drawn images
+
+    /// The images to draw right now: every `![alt](src)` that resolves to a
+    /// readable file in this note's attachment store and is not on the line the
+    /// caret is editing.
+    ///
+    /// Everything that fails - an `http` URL, a path outside the store, a file
+    /// that is gone or is not an image - simply produces no entry, and the run
+    /// stays visible as the raw Markdown it is. There is no error state to
+    /// render and nothing to crash on.
+    private func loadedImages() -> [PreviewImage] {
+        let width = imageWidth()
+        guard width > 0 else { return [] }
+        // The revealed *line*, not the bare selection: a caret is zero-length
+        // and would intersect nothing, so an image would stay a picture on the
+        // very line the user is trying to edit.
+        let revealed = revealedLine()
+        return MarkdownStyler.images(in: string).compactMap { image in
+            if let revealed, NSIntersectionRange(image.range, revealed).length > 0 { return nil }
+            guard let loaded = attachment(for: image.source) else { return nil }
+            let size = Self.displaySize(
+                of: loaded.size,
+                fitting: CGSize(width: width, height: Self.imageMaxHeight)
+            )
+            guard size.width > 0, size.height > 0 else { return nil }
+            return PreviewImage(range: image.range, image: loaded, size: size)
+        }
+    }
+
+    /// The file `source` names, loaded once and remembered. Only this app's own
+    /// scheme resolves; see `NoteAttachmentStore.fileURL(for:)`.
+    private func attachment(for source: String) -> NSImage? {
+        if let cached = imageCache[source] { return cached }
+        let image = attachments
+            .flatMap { $0.fileURL(forSource: source) }
+            .flatMap { NSImage(contentsOf: $0) }
+        // A file that exists but holds no decodable image reads back with no
+        // representations; treat it as missing rather than drawing nothing in a
+        // reserved space.
+        let loaded = (image?.representations.isEmpty == false) ? image : nil
+        imageCache[source] = loaded
+        return loaded
+    }
+
+    /// Points of body available to an image.
+    private func imageWidth() -> CGFloat {
+        guard let textContainer else { return 0 }
+        return max(textContainer.size.width - textContainer.lineFragmentPadding * 2 - Self.imagePadding * 2, 0)
+    }
+
+    /// `natural` scaled to fit inside `bounds` with its aspect ratio kept, and
+    /// never scaled **up** - a 40 pt icon stays a 40 pt icon.
+    static func displaySize(of natural: CGSize, fitting bounds: CGSize) -> CGSize {
+        guard natural.width > 0, natural.height > 0, bounds.width > 0, bounds.height > 0 else {
+            return .zero
+        }
+        let scale = min(1, min(bounds.width / natural.width, bounds.height / natural.height))
+        return CGSize(
+            width: (natural.width * scale).rounded(.down),
+            height: (natural.height * scale).rounded(.down)
+        )
+    }
+
+    /// A card resize changes the width an image is fitted to, and that is not a
+    /// text change, so nothing else would re-derive it.
+    override func setFrameSize(_ newSize: NSSize) {
+        let before = imageWidth()
+        super.setFrameSize(newSize)
+        guard !previewImages.isEmpty, imageWidth() != before else { return }
+        restyleMarkdown()
+    }
+
     // MARK: - Concealment
 
-    /// Suppresses the glyphs for `ranges` and lays the document out again, if
-    /// that is not already what is on screen.
-    private func conceal(_ ranges: [NSRange]) {
+    /// Installs the whole transient presentation - the suppressed glyphs and the
+    /// drawn images - and lays the document out again, if that is not already
+    /// what is on screen.
+    ///
+    /// Both together, because an image is a concealed run plus a taller line
+    /// fragment: laying out one without the other would leave a gap or a picture
+    /// over the text.
+    private func present(concealing ranges: [NSRange], images: [PreviewImage]) {
         var next: Set<Int> = []
         for range in ranges {
             for index in range.location..<NSMaxRange(range) { next.insert(index) }
         }
-        guard next != concealed else { return }
+        let sameImages = images.count == previewImages.count
+            && zip(images, previewImages).allSatisfy { $0.range == $1.range && $0.size == $1.size }
+        guard next != concealed || !sameImages else { return }
         concealed = next
+        previewImages = images
         guard let layoutManager, let storage = textStorage else { return }
         let all = NSRange(location: 0, length: storage.length)
         layoutManager.invalidateGlyphs(forCharacterRange: all, changeInLength: 0, actualCharacterRange: nil)
@@ -239,6 +424,9 @@ final class LiveMarkdownTextView: NSTextView {
     nonisolated func isConcealed(at utf16Index: Int) -> Bool {
         concealed.contains(utf16Index)
     }
+
+    /// The images currently standing in for their Markdown source.
+    nonisolated var drawnImages: [PreviewImage] { previewImages }
 
     // MARK: - Drawn checkboxes
 
@@ -262,6 +450,33 @@ final class LiveMarkdownTextView: NSTextView {
             guard bounds.intersects(dirtyRect) else { continue }
             Self.drawCheckbox(in: Self.checkboxRect(in: bounds), isChecked: marker.isChecked, ink: markdownInk)
         }
+        for preview in previewImages {
+            guard let box = imageRect(for: preview), box.intersects(dirtyRect) else { continue }
+            preview.image.draw(
+                in: box,
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1,
+                respectFlipped: true,
+                hints: [.interpolation: NSImageInterpolation.high]
+            )
+        }
+    }
+
+    /// Where one preview image is painted: the top-left of the line fragment its
+    /// concealed run reserved, inset by the padding that line was grown by.
+    private func imageRect(for preview: PreviewImage) -> NSRect? {
+        guard let layoutManager, let textContainer else { return nil }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: preview.range, actualCharacterRange: nil)
+        guard glyphs.length > 0, glyphs.location < layoutManager.numberOfGlyphs else { return nil }
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let origin = textContainerOrigin
+        return NSRect(
+            x: fragment.minX + origin.x + textContainer.lineFragmentPadding + Self.imagePadding,
+            y: fragment.minY + origin.y + Self.imagePadding,
+            width: preview.size.width,
+            height: preview.size.height
+        )
     }
 
     /// The square the checkbox is drawn in: centred in the three characters it
@@ -344,6 +559,37 @@ extension LiveMarkdownTextView: NSLayoutManagerDelegate {
             forGlyphRange: glyphRange
         )
         return glyphRange.length
+    }
+
+    /// Grows the line an image stands on to the height of that image.
+    ///
+    /// This is the other half of drawing a picture without touching the text: the
+    /// run's glyphs are suppressed, so the line would otherwise collapse to
+    /// nothing and the image would paint over its neighbours. The line fragment
+    /// is layout, not content - the characters, and every offset into them, are
+    /// exactly what they were.
+    nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>,
+        lineFragmentUsedRect: UnsafeMutablePointer<CGRect>,
+        baselineOffset: UnsafeMutablePointer<CGFloat>,
+        in textContainer: NSTextContainer,
+        forGlyphRange glyphRange: NSRange
+    ) -> Bool {
+        guard !previewImages.isEmpty else { return false }
+        let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        guard let preview = previewImages.first(where: {
+            NSIntersectionRange($0.range, characters).length > 0
+        }) else { return false }
+
+        let height = preview.size.height + Self.imagePadding * 2
+        guard height > lineFragmentRect.pointee.height else { return false }
+        lineFragmentRect.pointee.size.height = height
+        lineFragmentUsedRect.pointee.size.height = height
+        // Anything still drawn on the line sits under the picture rather than
+        // through it.
+        baselineOffset.pointee = height - Self.imagePadding
+        return true
     }
 }
 
@@ -448,6 +694,12 @@ enum MarkdownStyleApplier {
         case .linkTarget:
             storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.45), range: range)
 
+        case .image:
+            // The run carries no attributes of its own: in preview the picture
+            // replaces it entirely, and on the caret's line it is raw source
+            // whose `![`, `](`, and `)` are already styled as syntax.
+            break
+
         case .syntax:
             storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.32), range: range)
         }
@@ -511,6 +763,10 @@ enum MarkdownStyleApplier {
 struct MarkdownTextView: NSViewRepresentable {
     @Binding var text: String
     let box: BodyTextViewBox
+    /// The note being edited. A pasted image is stored under this id, so it goes
+    /// with the note when the note is deleted.
+    let noteID: UUID
+    let attachments: NoteAttachmentStore
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
@@ -551,6 +807,8 @@ struct MarkdownTextView: NSViewRepresentable {
         textView.setAccessibilityIdentifier("note-body-editor")
         textView.setAccessibilityLabel("노트 본문 (Markdown)")
 
+        textView.noteID = noteID
+        textView.attachments = attachments
         context.coordinator.appliedInk = context.environment.markdownInk
         let ink = NSColor(context.environment.markdownInk)
         textView.markdownInk = ink
@@ -571,6 +829,8 @@ struct MarkdownTextView: NSViewRepresentable {
         // the note that used to be selected.
         context.coordinator.update(text: $text)
         box.textView = textView
+        textView.noteID = noteID
+        textView.attachments = attachments
 
         // Compared as the SwiftUI `Color`, not as the `NSColor` it converts to:
         // a converted dynamic colour is a fresh object every time, so comparing
