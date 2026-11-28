@@ -72,6 +72,9 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        // Sets the window title; the scene's default title follows the macOS
+        // language, not the app's. Observable, so it updates live.
+        .navigationTitle(localized("settings.windowTitle"))
         .frame(width: 380)
         .fixedSize(horizontal: false, vertical: true)
     }
