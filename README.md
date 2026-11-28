@@ -1,6 +1,6 @@
 # SideNote
 
-A private, Mac-only notes utility. Move the pointer to a configured screen edge
+A local-only, Mac-only notes utility. Move the pointer to a configured screen edge
 and a slim vertical rail of note tabs appears; click a tab and that note slides
 in from the same edge.
 
@@ -53,7 +53,7 @@ SideNote runs as a menu-bar utility with no Dock icon. Look for the note icon in
 the menu bar. To remove it: quit from the menu, then `rm -rf /Applications/SideNote.app`.
 
 Notes live in the app's own SwiftData store at  
-`~/ Library/Application Support/SideNote/SideNote.store` (created on first  
+`~/Library/Application Support/SideNote/SideNote.store` (created on first  
 launch). SideNote never reads or writes the shared  
 `~/Library/Application Support/default.store`.
 
@@ -93,5 +93,11 @@ Changing the display side applies immediately, without relaunching.
 
 ## Scope
 
-Rich text, Markdown, checklists, images, iCloud sync, collaboration, accounts,
-and analytics are explicitly out of scope for the MVP.
+Note bodies are plain Markdown source with an Obsidian-style live preview,
+including checklists and screen captures or copied images pasted with ⌘V.
+Rich text, remote images, iCloud sync, collaboration, accounts, and analytics
+are out of scope.
+
+## License
+
+[MIT](LICENSE)
