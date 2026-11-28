@@ -1260,3 +1260,35 @@ re-render path the rest of the UI uses.
 | 79 | The menu-bar menu follows the setting live | **Not run — new** | Switch to English in Settings, then open the menu-bar menu: `New Note`, `Open Notes`, `Settings…`, `Quit SideNote`. Switch back: Korean again, no relaunch. |
 | 80 | An open card follows the setting live | **Not run — new** | Pin a card open, switch the language, hover the footer: tooltips, the `고정`/`Pin` pill, the `⋯` menu and the delete confirmation are in the new language. |
 | 81 | The choice survives a relaunch | **Not run — new** | Pick English, quit, relaunch: still English. |
+
+## Menu bar → 설정 brings the Settings window to the front
+
+The owner reported that menu bar → `설정` did nothing visible. On the installed
+main build the Settings window was created (`SideNote Settings`, on screen,
+layer 0), but behind the frontmost app: SideNote is an accessory app and
+`SettingsLink` does not activate it.
+
+### Fix
+
+`MenuBarContent` replaces `SettingsLink` with a `Button` that calls
+`NSApp.activate()`, then `@Environment(\.openSettings)`. On the next main-actor
+turn it finds the window by SwiftUI's `Settings`-scene identifier
+`com_apple_SwiftUI_Settings_window` and calls `makeKeyAndOrderFront`. That
+also raises a Settings window that is already open behind other windows. The
+label is still `localized("menu.settings")`, and the identifier is still
+`menu-settings`. The identifier string comes from the OS's SwiftUI binary,
+read from the dyld shared cache.
+
+### Proven automatically
+
+`SettingsWindowTests` checks that the lookup returns only the window that
+carries the Settings-scene identifier.
+
+### Manual acceptance checklist — new rows
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 82 | `설정` opens Settings in front of another app | **Not run — new** | Make Safari frontmost, then choose menu bar → `설정`. The Settings window appears in front and has focus. |
+| 83 | `설정` raises an already-open Settings window | **Not run — new** | Open Settings, click Safari so Settings goes behind it, then choose `설정` again. The same window comes to the front, and no second window opens. |
+
+These were not run, because the running app opens the real notes store.

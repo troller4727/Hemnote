@@ -65,6 +65,7 @@ struct SideNoteApp: App {
 
 struct MenuBarContent: View {
     let controller: SideNoteController
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Button(localized("menu.newNote")) {
@@ -79,8 +80,16 @@ struct MenuBarContent: View {
         }
         .accessibilityIdentifier("menu-open-notes")
 
-        SettingsLink {
-            Text(localized("menu.settings"))
+        // Not `SettingsLink`: it does not activate an accessory app, so the
+        // window opened behind whatever app was frontmost.
+        Button(localized("menu.settings")) {
+            NSApp.activate()
+            openSettings()
+            // The window exists only after `openSettings` returns; raise it on
+            // the next turn, which also covers one already open behind others.
+            Task { @MainActor in
+                SettingsWindow.find(in: NSApp.windows)?.makeKeyAndOrderFront(nil)
+            }
         }
         .accessibilityIdentifier("menu-settings")
 
@@ -91,5 +100,16 @@ struct MenuBarContent: View {
         }
         .keyboardShortcut("q")
         .accessibilityIdentifier("menu-quit")
+    }
+}
+
+/// Locates the window SwiftUI's `Settings` scene creates.
+enum SettingsWindow {
+    /// SwiftUI's own identifier for the `Settings` scene's window.
+    static let identifier = "com_apple_SwiftUI_Settings_window"
+
+    @MainActor
+    static func find(in windows: [NSWindow]) -> NSWindow? {
+        windows.first { $0.identifier?.rawValue == identifier }
     }
 }
