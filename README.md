@@ -1,15 +1,15 @@
-# SideNote
+# Hemnote
 
 A local-only, Mac-only notes utility. Move the pointer to a configured screen edge
 and a slim vertical rail of note tabs appears; click a tab and that note slides
 in from the same edge.
 
 <p align="center">
-  <img src="docs/images/sidenote.png" alt="SideNote: the tab rail on the left screen edge with a note card open, showing a Markdown checklist in live preview" width="480">
+  <img src="docs/images/hemnote.png" alt="Hemnote: the tab rail on the left screen edge with a note card open, showing a Markdown checklist in live preview" width="480">
 </p>
 
 Everything stays on the Mac: no account, no server, no analytics, no AI or API
-dependency at runtime. SideNote requests no Accessibility, Input Monitoring, or
+dependency at runtime. Hemnote requests no Accessibility, Input Monitoring, or
 Screen Recording permission.
 
 See [`docs/MVP_SPEC.md`](docs/MVP_SPEC.md) for the product contract and
@@ -21,28 +21,28 @@ See [`docs/MVP_SPEC.md`](docs/MVP_SPEC.md) for the product contract and
 - Xcode 26.6 / Swift 6.3
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 
-`SideNote.xcodeproj` is generated, not tracked. `project.yml` is the source of
+`Hemnote.xcodeproj` is generated, not tracked. `project.yml` is the source of
 truth.
 
 ## Build, test, install
 
 ```sh
-make generate   # regenerate SideNote.xcodeproj from project.yml
+make generate   # regenerate Hemnote.xcodeproj from project.yml
 make build      # build the Debug app
 make test       # run all unit tests
 make analyze    # static analyzer
 make check      # git diff --check (whitespace, conflict markers)
 make            # generate + build + test
-make install    # build, then copy SideNote.app into /Applications
+make install    # build, then copy Hemnote.app into /Applications
 ```
 
 The exact commands behind those targets:
 
 ```sh
 xcodegen generate
-xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' build
-xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' test
-xcodebuild -project SideNote.xcodeproj -scheme SideNote -configuration Debug -destination 'platform=macOS' analyze
+xcodebuild -project Hemnote.xcodeproj -scheme Hemnote -configuration Debug -destination 'platform=macOS' build
+xcodebuild -project Hemnote.xcodeproj -scheme Hemnote -configuration Debug -destination 'platform=macOS' test
+xcodebuild -project Hemnote.xcodeproj -scheme Hemnote -configuration Debug -destination 'platform=macOS' analyze
 git diff --check
 ```
 
@@ -50,16 +50,31 @@ git diff --check
 
 ```sh
 make install
-open /Applications/SideNote.app
+open /Applications/Hemnote.app
 ```
 
-SideNote runs as a menu-bar utility with no Dock icon. Look for the note icon in
-the menu bar. To remove it: quit from the menu, then `rm -rf /Applications/SideNote.app`.
+Hemnote runs as a menu-bar utility with no Dock icon. Look for the note icon in
+the menu bar. To remove it: quit from the menu, then `rm -rf /Applications/Hemnote.app`.
 
-Notes live in the app's own SwiftData store at  
-`~/Library/Application Support/SideNote/SideNote.store` (created on first  
-launch). SideNote never reads or writes the shared  
-`~/Library/Application Support/default.store`.
+Notes live in the app's own SwiftData store at
+`~/Library/Application Support/Hemnote/SideNote.store` (created on first
+launch; the file keeps its pre-rename name). Hemnote never reads or writes the
+shared `~/Library/Application Support/default.store`.
+
+### Upgrading from SideNote
+
+Hemnote was called SideNote (`com.sidenote.SideNote`). Quit SideNote, then
+launch Hemnote once; before anything is opened it:
+
+- copies `~/Library/Application Support/SideNote/` (store, `-wal`, `-shm`,
+  `attachments/`) to `…/Hemnote/`, only if `…/Hemnote/` does not exist yet. The
+  old folder is left untouched; delete it yourself once your notes look right.
+- copies the settings from the `com.sidenote.SideNote` defaults domain, only if
+  Hemnote has none of its own yet, then sets `migratedFromSideNote` so it never
+  runs again. If launch at login was on, Hemnote registers itself as the login
+  item.
+
+Existing `sidenote-attachment://` image links keep working unchanged.
 
 ## Using it
 
@@ -74,7 +89,7 @@ launch). SideNote never reads or writes the shared
 | Tab color | Editor toolbar → color dot |
 | Delete | Editor toolbar → trash, then confirm |
 
-Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
+Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `Hemnote 종료`.
 
 Settings (`설정`): `표시 위치` (왼쪽/오른쪽), trigger-zone width (2–16 pt),
 reveal delay, hide delay, panel width (280–600 pt), `로그인 시 실행`, and
@@ -85,7 +100,7 @@ Language: `시스템 설정 따르기` / Follow System (default), `한국어`, o
 Follow System uses Korean when Korean is in the macOS preferred-language list
 ahead of English, and English otherwise. The switch applies immediately to the
 menu-bar menu, the settings window, the tabs, and the note card; no relaunch is
-needed. Every string lives in `Sources/SideNote/Localizable.xcstrings`.
+needed. Every string lives in `Sources/Hemnote/Localizable.xcstrings`.
 Strings macOS draws itself (the Settings window title, the text field's
 context menu) keep following the system language.
 
@@ -93,16 +108,16 @@ context menu) keep following the system language.
 
 | Path | Role |
 | --- | --- |
-| `Sources/SideNote/PanelGeometry.swift` | Pure left/right hidden and visible frame math: physical edge for X, usable frame for height |
-| `Sources/SideNote/ScreenEdgeResolver.swift` | Per-segment external vs. internal multi-display edge classification |
-| `Sources/SideNote/PanelState.swift` | `hidden`/`peeking`/`open`/`pinned` reducer and its effects |
-| `Sources/SideNote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
-| `Sources/SideNote/PanelCoordinator.swift` | `NSPanel` lifecycle and slide animation only |
-| `Sources/SideNote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
-| `Sources/SideNote/AppSettings.swift` | Persisted settings with typed validation |
-| `Sources/SideNote/SideNoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
-| `Sources/SideNote/*View.swift` | SwiftUI rail, editor, settings, and menu |
-| `Tests/SideNoteTests/` | Unit tests (no timers, no sleeps) |
+| `Sources/Hemnote/PanelGeometry.swift` | Pure left/right hidden and visible frame math: physical edge for X, usable frame for height |
+| `Sources/Hemnote/ScreenEdgeResolver.swift` | Per-segment external vs. internal multi-display edge classification |
+| `Sources/Hemnote/PanelState.swift` | `hidden`/`peeking`/`open`/`pinned` reducer and its effects |
+| `Sources/Hemnote/EdgeMonitor.swift` | Global + local `NSEvent` monitors, pointer zone and click classification |
+| `Sources/Hemnote/PanelCoordinator.swift` | `NSPanel` lifecycle and slide animation only |
+| `Sources/Hemnote/NoteStore.swift` | SwiftData CRUD, tab ordering, and store location |
+| `Sources/Hemnote/AppSettings.swift` | Persisted settings with typed validation |
+| `Sources/Hemnote/HemnoteController.swift` | Wiring, reveal/hide timers, launch-at-login |
+| `Sources/Hemnote/*View.swift` | SwiftUI rail, editor, settings, and menu |
+| `Tests/HemnoteTests/` | Unit tests (no timers, no sleeps) |
 
 ## Scope
 

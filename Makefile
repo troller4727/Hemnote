@@ -1,7 +1,7 @@
-# Deterministic commands for SideNote. Every target is safe to re-run.
+# Deterministic commands for Hemnote. Every target is safe to re-run.
 
-PROJECT   := SideNote.xcodeproj
-SCHEME    := SideNote
+PROJECT   := Hemnote.xcodeproj
+SCHEME    := Hemnote
 CONFIG    := Debug
 DEST      := platform=macOS
 XCODEBUILD := xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIG) -destination '$(DEST)'
@@ -10,7 +10,7 @@ XCODEBUILD := xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(
 
 all: generate build test
 
-## Regenerate SideNote.xcodeproj from project.yml.
+## Regenerate Hemnote.xcodeproj from project.yml.
 generate:
 	xcodegen generate
 
@@ -32,8 +32,8 @@ check:
 
 ## Build, then copy the app into /Applications.
 install: build
-	rm -rf /Applications/SideNote.app
-	cp -R "$$($(XCODEBUILD) -showBuildSettings 2>/dev/null | awk -F'= ' '/ BUILT_PRODUCTS_DIR =/{print $$2}' | head -1)/SideNote.app" /Applications/
+	rm -rf /Applications/Hemnote.app
+	cp -R "$$($(XCODEBUILD) -showBuildSettings 2>/dev/null | awk -F'= ' '/ BUILT_PRODUCTS_DIR =/{print $$2}' | head -1)/Hemnote.app" /Applications/
 
 clean:
 	$(XCODEBUILD) clean

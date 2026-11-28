@@ -1,7 +1,7 @@
-name: SideNote
+name: Hemnote
 
 options:
-  bundleIdPrefix: com.sidenote
+  bundleIdPrefix: io.github.troller4727
   createIntermediateGroups: true
   developmentLanguage: en
   deploymentTarget:
@@ -20,47 +20,47 @@ settings:
     SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
 
 targets:
-  SideNote:
+  Hemnote:
     type: application
     platform: macOS
     sources:
-      - path: Sources/SideNote
+      - path: Sources/Hemnote
     info:
-      path: Sources/SideNote/Info.plist
+      path: Sources/Hemnote/Info.plist
       properties:
-        CFBundleName: SideNote
-        CFBundleDisplayName: SideNote
+        CFBundleName: Hemnote
+        CFBundleDisplayName: Hemnote
         LSUIElement: true
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: ""
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.sidenote.SideNote
-        PRODUCT_NAME: SideNote
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.troller4727.Hemnote
+        PRODUCT_NAME: Hemnote
         ENABLE_HARDENED_RUNTIME: YES
         COMBINE_HIDPI_IMAGES: YES
 
-  SideNoteTests:
+  HemnoteTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: Tests/SideNoteTests
+      - path: Tests/HemnoteTests
     dependencies:
-      - target: SideNote
+      - target: Hemnote
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.sidenote.SideNoteTests
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.troller4727.HemnoteTests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
-  SideNote:
+  Hemnote:
     build:
       targets:
-        SideNote: all
+        Hemnote: all
     run:
       config: Debug
     test:
       config: Debug
       gatherCoverageData: false
       targets:
-        - SideNoteTests
+        - HemnoteTests

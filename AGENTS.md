@@ -1,4 +1,4 @@
-# SideNote contributor instructions
+# Hemnote contributor instructions
 
 ## Product source of truth
 

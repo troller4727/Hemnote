@@ -1368,3 +1368,60 @@ titles longer than six characters still elide with `…` on purpose.
 | # | Check | Status | How to verify |
 | --- | --- | --- | --- |
 | 82 | English untitled tab reads cleanly | **Not run — new** | Set English, create a note, leave the title empty: the tab reads `Note` with no `…`; hovering shows `New Note`. Switch to Korean: `새 노트`. |
+
+## Rename to Hemnote and SideNote data migration
+
+The app is now `Hemnote.app`, bundle id `io.github.troller4727.Hemnote`
+(tests `io.github.troller4727.HemnoteTests`). Sections above predate the rename
+and keep the names they ran under.
+
+### Automated — completed
+
+| Command | Result |
+| --- | --- |
+| `xcodegen generate` | Created `Hemnote.xcodeproj` |
+| `xcodebuild -project Hemnote.xcodeproj -scheme Hemnote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **` |
+| `xcodebuild ... test` | 551 tests, 1 foreground-only AppKit test skipped, 0 failures; afterwards `~/Library/Application Support/Hemnote` does not exist and `defaults read io.github.troller4727.Hemnote` is empty |
+| `git diff --check` | Clean |
+
+`LegacyMigrationTests` (temporary directories and throwaway defaults suites,
+never the real store): copies store + `-wal` + `-shm` + `attachments/` and
+keeps the old folder; never overwrites an existing `Hemnote` folder; no-op with
+no old folder; a copied SwiftData store opens with its notes and unrewritten
+`sidenote-attachment://` body; settings copied once and a later change
+survives; an already-configured domain is left alone; the old domain is read by
+name via `persistentDomain(forName:)`; no old domain is a no-op.
+
+`TestHostIsolationTests`: the unit tests are hosted by Hemnote.app, and when
+hosted (only `XCTestConfigurationFilePath`, read once; not
+`NSClassFromString("XCTestCase")`, which system frameworks make true in a
+normal launch and which skipped `controller.start()`) the app skips the
+migration and uses an in-memory store, a `…testhost` defaults suite, and a
+temporary attachment root, so `make test` never copies the real SideNote
+folder, writes the real defaults domain, or touches the login item. Launch at
+login is re-registered after a migration only when the running bundle sits
+directly in `/Applications` or `~/Applications`, never from DerivedData.
+
+Smoke launch of the Debug build under bundle id
+`io.github.troller4727.Hemnote.smoketest`, opened with `open -n --env
+HOME=<tmp> --env CFFIXED_USER_HOME=<tmp>`: the store was created under the
+temporary home; System Events lists the status item (`menu bar item 1 of menu
+bar 2`, items 새 노트 / 노트 열기 / 설정 / Hemnote 종료); after 새 노트 and 노트
+열기, `CGWindowListCopyWindowInfo` lists layer-101 Hemnote panels, one on
+screen. Defaults ignore `CFFIXED_USER_HOME` (they went to the real
+`…smoketest` domain, deleted afterwards), hence the separate bundle id.
+Launching the binary directly rather than through `open` shows no `menu bar 2`
+in System Events even for the unmodified `main` build, so that is not a
+usable check.
+
+### Manual — still to run (with a backup of `~/Library/Application Support/SideNote`)
+
+| Check | Expected |
+| --- | --- |
+| Quit SideNote, launch Hemnote for the first time | `~/Library/Application Support/Hemnote/` exists with `SideNote.store`, `-wal`/`-shm` if present, and `attachments/`; `…/SideNote/` is unchanged |
+| Notes and tab order | Same notes, titles, colors, pins, and order as in SideNote |
+| Pasted images | Images in existing notes still render |
+| Settings | Side, trigger width, delays, card size, per-tab positions and per-note sizes, language match SideNote; `defaults read io.github.troller4727.Hemnote migratedFromSideNote` is `1` |
+| Launch at login (if it was on) | Hemnote listed in System Settings → General → Login Items; starts after logging in again |
+| Second launch | Nothing copied again; a setting changed in Hemnote stays changed |
+| Menu bar and Settings | "Quit Hemnote"/"Hemnote 종료" and "Hemnote Settings"/"Hemnote 설정" |
