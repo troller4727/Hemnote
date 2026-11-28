@@ -1368,3 +1368,38 @@ titles longer than six characters still elide with `…` on purpose.
 | # | Check | Status | How to verify |
 | --- | --- | --- | --- |
 | 82 | English untitled tab reads cleanly | **Not run — new** | Set English, create a note, leave the title empty: the tab reads `Note` with no `…`; hovering shows `New Note`. Switch to Korean: `새 노트`. |
+
+## Rename to Hemnote and SideNote data migration
+
+The app is now `Hemnote.app`, bundle id `io.github.troller4727.Hemnote`
+(tests `io.github.troller4727.HemnoteTests`). Sections above predate the rename
+and keep the names they ran under.
+
+### Automated — completed
+
+| Command | Result |
+| --- | --- |
+| `xcodegen generate` | Created `Hemnote.xcodeproj` |
+| `xcodebuild -project Hemnote.xcodeproj -scheme Hemnote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **` |
+| `xcodebuild ... test` | 548 tests, 1 foreground-only AppKit test skipped, 0 failures |
+| `git diff --check` | Clean |
+
+`LegacyMigrationTests` (temporary directories and throwaway defaults suites,
+never the real store): copies store + `-wal` + `-shm` + `attachments/` and
+keeps the old folder; never overwrites an existing `Hemnote` folder; no-op with
+no old folder; a copied SwiftData store opens with its notes and unrewritten
+`sidenote-attachment://` body; settings copied once and a later change
+survives; an already-configured domain is left alone; the old domain is read by
+name via `persistentDomain(forName:)`; no old domain is a no-op.
+
+### Manual — still to run (with a backup of `~/Library/Application Support/SideNote`)
+
+| Check | Expected |
+| --- | --- |
+| Quit SideNote, launch Hemnote for the first time | `~/Library/Application Support/Hemnote/` exists with `SideNote.store`, `-wal`/`-shm` if present, and `attachments/`; `…/SideNote/` is unchanged |
+| Notes and tab order | Same notes, titles, colors, pins, and order as in SideNote |
+| Pasted images | Images in existing notes still render |
+| Settings | Side, trigger width, delays, card size, per-tab positions and per-note sizes, language match SideNote; `defaults read io.github.troller4727.Hemnote migratedFromSideNote` is `1` |
+| Launch at login (if it was on) | Hemnote listed in System Settings → General → Login Items; starts after logging in again |
+| Second launch | Nothing copied again; a setting changed in Hemnote stays changed |
+| Menu bar and Settings | "Quit Hemnote"/"Hemnote 종료" and "Hemnote Settings"/"Hemnote 설정" |

@@ -1,8 +1,8 @@
-# SideNote MVP specification
+# Hemnote MVP specification
 
 ## Product goal
 
-SideNote is a private, Mac-only notes utility. Moving the pointer to a configured
+Hemnote is a private, Mac-only notes utility. Moving the pointer to a configured
 screen edge reveals a slim vertical stack of note tabs. Clicking a tab slides
 only that note into view from the same edge. Notes and settings stay on the Mac;
 the app has no account, server, analytics, or AI/API dependency at runtime.
@@ -347,7 +347,7 @@ that image into the body. This is the one image feature in the MVP; remote
 images, general rich text, and file drag-and-drop remain deferred.
 
 - **What is stored.** The bytes are normalized to PNG and written to
-  `~/Library/Application Support/SideNote/attachments/<note id>/<uuid>.png`.
+  `~/Library/Application Support/Hemnote/attachments/<note id>/<uuid>.png`.
   Both path components are UUIDs the app generated, so nothing from the
   clipboard ever reaches the file system as a path. Nothing binary goes into the
   SwiftData store and the schema is unchanged.
@@ -394,7 +394,7 @@ explicitly deferred. The data model should not prevent adding them later.
 ## App shell and settings
 
 - Run as a menu-bar utility without a normal Dock icon by default.
-- Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
+- Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `Hemnote 종료`.
 - Settings: display side, trigger width, reveal delay, hide delay, card width,
   card height, and `로그인 시 실행`. Per-tab vertical placements and per-note card
   sizes are persisted too, but they are set by dragging a tab or the card's
