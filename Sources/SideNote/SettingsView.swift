@@ -5,7 +5,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Picker("표시 위치", selection: $settings.side) {
+            Picker(localized("settings.side"), selection: $settings.side) {
                 ForEach(PanelSide.allCases, id: \.self) { side in
                     Text(side.localizedTitle).tag(side)
                 }
@@ -14,7 +14,7 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings-side")
 
             slider(
-                "감지 영역 너비",
+                localized("settings.triggerWidth"),
                 value: $settings.triggerWidth,
                 range: AppSettings.triggerWidthRange,
                 step: 1,
@@ -23,7 +23,7 @@ struct SettingsView: View {
             )
 
             slider(
-                "표시 지연",
+                localized("settings.revealDelay"),
                 value: $settings.revealDelayMilliseconds,
                 range: AppSettings.revealDelayRange,
                 step: 20,
@@ -32,7 +32,7 @@ struct SettingsView: View {
             )
 
             slider(
-                "숨김 지연",
+                localized("settings.hideDelay"),
                 value: $settings.hideDelayMilliseconds,
                 range: AppSettings.hideDelayRange,
                 step: 50,
@@ -41,7 +41,7 @@ struct SettingsView: View {
             )
 
             slider(
-                "카드 너비",
+                localized("settings.cardWidth"),
                 value: $settings.panelWidth,
                 range: AppSettings.panelWidthRange,
                 step: 5,
@@ -50,7 +50,7 @@ struct SettingsView: View {
             )
 
             slider(
-                "카드 높이",
+                localized("settings.cardHeight"),
                 value: $settings.cardHeight,
                 range: AppSettings.cardHeightRange,
                 step: 10,
@@ -58,8 +58,18 @@ struct SettingsView: View {
                 identifier: "settings-card-height"
             )
 
-            Toggle("로그인 시 실행", isOn: $settings.launchAtLogin)
+            Toggle(localized("settings.launchAtLogin"), isOn: $settings.launchAtLogin)
                 .accessibilityIdentifier("settings-launch-at-login")
+
+            Picker(localized("settings.language"), selection: $settings.language) {
+                ForEach(AppLanguage.allCases, id: \.self) { language in
+                    Text(language.pickerTitle).tag(language)
+                }
+            }
+            .accessibilityIdentifier("settings-language")
+            .onChange(of: settings.language) { _, language in
+                Localizer.shared.language = language
+            }
         }
         .formStyle(.grouped)
         .frame(width: 380)

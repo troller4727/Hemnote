@@ -3,6 +3,7 @@ name: SideNote
 options:
   bundleIdPrefix: com.sidenote
   createIntermediateGroups: true
+  developmentLanguage: en
   deploymentTarget:
     macOS: "14.0"
 

@@ -12,12 +12,12 @@ public enum NoteColor: String, CaseIterable, Codable, Sendable {
 
     public var localizedTitle: String {
         switch self {
-        case .graphite: return "그레이"
-        case .red: return "빨강"
-        case .orange: return "주황"
-        case .green: return "초록"
-        case .blue: return "파랑"
-        case .purple: return "보라"
+        case .graphite: return localized("color.graphite")
+        case .red: return localized("color.red")
+        case .orange: return localized("color.orange")
+        case .green: return localized("color.green")
+        case .blue: return localized("color.blue")
+        case .purple: return localized("color.purple")
         }
     }
 }
@@ -64,7 +64,7 @@ public final class Note {
     /// Full label for menus, tooltips, and accessibility.
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "새 노트" : trimmed
+        return trimmed.isEmpty ? localized("note.untitled") : trimmed
     }
 
     /// Longest upright tab label that fits a 94 pt tab.

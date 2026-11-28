@@ -77,8 +77,17 @@ launch). SideNote never reads or writes the shared
 Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `SideNote 종료`.
 
 Settings (`설정`): `표시 위치` (왼쪽/오른쪽), trigger-zone width (2–16 pt),
-reveal delay, hide delay, panel width (280–600 pt), and `로그인 시 실행`.
-Changing the display side applies immediately, without relaunching.
+reveal delay, hide delay, panel width (280–600 pt), `로그인 시 실행`, and
+`언어` / Language. Changing the display side applies immediately, without
+relaunching.
+
+Language: `시스템 설정 따르기` / Follow System (default), `한국어`, or `English`.
+Follow System uses Korean when Korean is in the macOS preferred-language list
+ahead of English, and English otherwise. The switch applies immediately to the
+menu-bar menu, the settings window, the tabs, and the note card; no relaunch is
+needed. Every string lives in `Sources/SideNote/Localizable.xcstrings`.
+Strings macOS draws itself (the Settings window title, the text field's
+context menu) keep following the system language.
 
 ## Layout
 

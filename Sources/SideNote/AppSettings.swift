@@ -20,9 +20,11 @@ public final class AppSettings {
         public static let cardWidths = "cardWidths"
         public static let cardHeights = "cardHeights"
         public static let launchAtLogin = "launchAtLogin"
+        public static let language = "appLanguage"
     }
 
     public static let defaultSide: PanelSide = .right
+    public static let defaultLanguage: AppLanguage = .system
     public static let triggerWidthRange: ClosedRange<Double> = 2...16
     public static let defaultTriggerWidth: Double = 6
     public static let revealDelayRange: ClosedRange<Double> = 0...1000
@@ -64,6 +66,7 @@ public final class AppSettings {
     private var cardWidthsStorage: [String: Double]
     private var cardHeightsStorage: [String: Double]
     private var launchAtLoginStorage: Bool
+    private var languageStorage: AppLanguage
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -78,6 +81,8 @@ public final class AppSettings {
         cardWidthsStorage = Self.readNumbers(defaults, Key.cardWidths, Self.panelWidthRange)
         cardHeightsStorage = Self.readNumbers(defaults, Key.cardHeights, Self.cardHeightRange)
         launchAtLoginStorage = defaults.bool(forKey: Key.launchAtLogin)
+        languageStorage = defaults.string(forKey: Key.language).flatMap(AppLanguage.init(rawValue:))
+            ?? Self.defaultLanguage
     }
 
     public var side: PanelSide {
@@ -193,6 +198,16 @@ public final class AppSettings {
         set {
             launchAtLoginStorage = newValue
             write(Key.launchAtLogin, newValue)
+        }
+    }
+
+    /// Display language. An unknown stored value - hand-edited, or from a
+    /// newer build - reads back as following the system.
+    public var language: AppLanguage {
+        get { languageStorage }
+        set {
+            languageStorage = newValue
+            write(Key.language, newValue.rawValue)
         }
     }
 

@@ -39,7 +39,7 @@ struct NoteCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TextField("제목", text: $note.title)
+            TextField(localized("note.titlePlaceholder"), text: $note.title)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(note.color.ink)
@@ -70,12 +70,12 @@ struct NoteCardView: View {
             editor.focus()
         }
         .confirmationDialog(
-            "이 노트를 삭제할까요?",
+            localized("note.deleteConfirm"),
             isPresented: $isConfirmingDelete,
             titleVisibility: .visible
         ) {
-            Button("삭제", role: .destructive) { controller.delete(note) }
-            Button("취소", role: .cancel) {}
+            Button(localized("note.delete"), role: .destructive) { controller.delete(note) }
+            Button(localized("note.cancel"), role: .cancel) {}
         } message: {
             Text(note.displayTitle)
         }
@@ -127,10 +127,10 @@ struct NoteCardView: View {
             .padding(6)
             .contentShape(Rectangle())
             .gesture(resizeGesture)
-            .help("카드 크기 조절")
+            .help(localized("note.resize"))
             .accessibilityElement()
             .accessibilityIdentifier("note-card-resize-grip")
-            .accessibilityLabel("카드 크기 조절")
+            .accessibilityLabel(localized("note.resize"))
             .accessibilityValue("\(Int(controller.cardSize.width)) × \(Int(controller.cardSize.height))")
             // Pointer-free resizing: VoiceOver increment/decrement grows and
             // shrinks the card through the same clamped arithmetic as the drag.
@@ -203,7 +203,7 @@ struct NoteCardView: View {
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: controller.state.isPinned ? "pin.fill" : "pin")
-                Text("고정")
+                Text(localized("note.pin"))
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(note.color.ink)
@@ -214,7 +214,7 @@ struct NoteCardView: View {
             )
             .overlay(Capsule().strokeBorder(note.color.ink.opacity(0.25), lineWidth: 1))
         }
-        .help(controller.state.isPinned ? "고정 해제" : "고정")
+        .help(controller.state.isPinned ? localized("note.unpin") : localized("note.pin"))
         .accessibilityIdentifier("note-pin-button")
         .padding(.trailing, 4)
     }
@@ -223,10 +223,10 @@ struct NoteCardView: View {
     /// narrow as the card.
     private var moreMenu: some View {
         Menu {
-            Button("새 노트", systemImage: "plus") { controller.newNote() }
+            Button(localized("menu.newNote"), systemImage: "plus") { controller.newNote() }
                 .accessibilityIdentifier("note-new-button")
 
-            Menu("탭 색상") {
+            Menu(localized("note.tabColor")) {
                 ForEach(NoteColor.allCases, id: \.self) { color in
                     Button {
                         controller.setColor(color, on: note)
@@ -243,7 +243,7 @@ struct NoteCardView: View {
 
             Divider()
 
-            Button("삭제", systemImage: "trash", role: .destructive) {
+            Button(localized("note.delete"), systemImage: "trash", role: .destructive) {
                 isConfirmingDelete = true
             }
             .accessibilityIdentifier("note-delete-button")
@@ -256,7 +256,7 @@ struct NoteCardView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 22)
-        .help("더 보기")
+        .help(localized("note.more"))
         .accessibilityIdentifier("note-more-menu")
     }
 

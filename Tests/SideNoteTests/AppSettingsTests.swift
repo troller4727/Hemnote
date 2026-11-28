@@ -444,4 +444,27 @@ final class AppSettingsCardSizeTests: XCTestCase {
 
         XCTAssertEqual(seen, [CGSize(width: 600, height: 200)], "one notification, already clamped and stored")
     }
+
+    // MARK: - Language
+
+    func testLanguageDefaultsToFollowingTheSystem() {
+        XCTAssertEqual(AppSettings(defaults: defaults).language, .system)
+    }
+
+    func testLanguagePersistsAcrossInstances() {
+        let settings = AppSettings(defaults: defaults)
+        settings.language = .english
+        XCTAssertEqual(defaults.string(forKey: AppSettings.Key.language), "en")
+        XCTAssertEqual(AppSettings(defaults: defaults).language, .english)
+
+        settings.language = .korean
+        XCTAssertEqual(AppSettings(defaults: defaults).language, .korean)
+    }
+
+    func testAnUnknownStoredLanguageFallsBackToTheSystem() {
+        defaults.set("fr", forKey: AppSettings.Key.language)
+        XCTAssertEqual(AppSettings(defaults: defaults).language, .system)
+        defaults.set(42, forKey: AppSettings.Key.language)
+        XCTAssertEqual(AppSettings(defaults: defaults).language, .system)
+    }
 }

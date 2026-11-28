@@ -16,13 +16,13 @@ public enum MarkdownInsertion: String, CaseIterable, Identifiable, Sendable {
 
     public var localizedTitle: String {
         switch self {
-        case .heading: return "제목"
-        case .bold: return "굵게"
-        case .italic: return "기울임"
-        case .inlineCode: return "인라인 코드"
-        case .bulletList: return "글머리 기호"
-        case .checklist: return "체크리스트"
-        case .link: return "링크"
+        case .heading: return localized("markdown.heading")
+        case .bold: return localized("markdown.bold")
+        case .italic: return localized("markdown.italic")
+        case .inlineCode: return localized("markdown.inlineCode")
+        case .bulletList: return localized("markdown.bulletList")
+        case .checklist: return localized("markdown.checklist")
+        case .link: return localized("markdown.link")
         }
     }
 

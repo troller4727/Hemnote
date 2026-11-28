@@ -856,7 +856,7 @@ struct MarkdownTextView: NSViewRepresentable {
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
         textView.setAccessibilityIdentifier("note-body-editor")
-        textView.setAccessibilityLabel("노트 본문 (Markdown)")
+        textView.setAccessibilityLabel(localized("editor.bodyLabel"))
 
         textView.noteID = noteID
         textView.attachments = attachments
@@ -882,6 +882,8 @@ struct MarkdownTextView: NSViewRepresentable {
         box.textView = textView
         textView.noteID = noteID
         textView.attachments = attachments
+        // Re-read so a language change reaches VoiceOver without a relaunch.
+        textView.setAccessibilityLabel(localized("editor.bodyLabel"))
 
         // Compared as the SwiftUI `Color`, not as the `NSColor` it converts to:
         // a converted dynamic colour is a fresh object every time, so comparing

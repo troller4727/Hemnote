@@ -13,6 +13,7 @@ final class AppEnvironment {
 
     private init() {
         settings = AppSettings()
+        Localizer.shared.language = settings.language
         do {
             store = try NoteStore()
         } catch {
@@ -66,26 +67,26 @@ struct MenuBarContent: View {
     let controller: SideNoteController
 
     var body: some View {
-        Button("새 노트") {
+        Button(localized("menu.newNote")) {
             NSApp.activate()
             controller.newNote()
         }
         .keyboardShortcut("n")
         .accessibilityIdentifier("menu-new-note")
 
-        Button("노트 열기") {
+        Button(localized("menu.openNotes")) {
             controller.revealRail()
         }
         .accessibilityIdentifier("menu-open-notes")
 
         SettingsLink {
-            Text("설정")
+            Text(localized("menu.settings"))
         }
         .accessibilityIdentifier("menu-settings")
 
         Divider()
 
-        Button("SideNote 종료") {
+        Button(localized("menu.quit")) {
             NSApp.terminate(nil)
         }
         .keyboardShortcut("q")
