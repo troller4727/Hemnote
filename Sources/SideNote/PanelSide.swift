@@ -8,8 +8,8 @@ public enum PanelSide: String, CaseIterable, Codable, Sendable {
 
     public var localizedTitle: String {
         switch self {
-        case .left: return "왼쪽"
-        case .right: return "오른쪽"
+        case .left: return localized("side.left")
+        case .right: return localized("side.right")
         }
     }
 

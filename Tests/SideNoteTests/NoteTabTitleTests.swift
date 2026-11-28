@@ -10,6 +10,8 @@ final class NoteTabTitleTests: XCTestCase {
     }
 
     func testAnEmptyTitleFallsBackToThePlaceholder() {
+        Localizer.shared.language = .korean
+        defer { Localizer.shared.language = .system }
         XCTAssertEqual(Note(title: "   ").tabTitle, "새 노트")
         XCTAssertEqual(Note(title: "").tabTitle, Note(title: "").displayTitle)
     }

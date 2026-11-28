@@ -9,9 +9,13 @@ final class NoteStoreTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         store = try NoteStore(inMemory: true)
+        // The untitled placeholder is asserted in Korean; pin it so the run
+        // does not depend on the machine's system language.
+        Localizer.shared.language = .korean
     }
 
     override func tearDown() {
+        Localizer.shared.language = .system
         store = nil
         super.tearDown()
     }
