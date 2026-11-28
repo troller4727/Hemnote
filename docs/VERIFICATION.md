@@ -1393,12 +1393,26 @@ survives; an already-configured domain is left alone; the old domain is read by
 name via `persistentDomain(forName:)`; no old domain is a no-op.
 
 `TestHostIsolationTests`: the unit tests are hosted by Hemnote.app, and when
-hosted (`XCTestConfigurationFilePath` set or XCTest loaded) the app skips the
+hosted (only `XCTestConfigurationFilePath`, read once; not
+`NSClassFromString("XCTestCase")`, which system frameworks make true in a
+normal launch and which skipped `controller.start()`) the app skips the
 migration and uses an in-memory store, a `…testhost` defaults suite, and a
 temporary attachment root, so `make test` never copies the real SideNote
 folder, writes the real defaults domain, or touches the login item. Launch at
 login is re-registered after a migration only when the running bundle sits
 directly in `/Applications` or `~/Applications`, never from DerivedData.
+
+Smoke launch of the Debug build under bundle id
+`io.github.troller4727.Hemnote.smoketest`, opened with `open -n --env
+HOME=<tmp> --env CFFIXED_USER_HOME=<tmp>`: the store was created under the
+temporary home; System Events lists the status item (`menu bar item 1 of menu
+bar 2`, items 새 노트 / 노트 열기 / 설정 / Hemnote 종료); after 새 노트 and 노트
+열기, `CGWindowListCopyWindowInfo` lists layer-101 Hemnote panels, one on
+screen. Defaults ignore `CFFIXED_USER_HOME` (they went to the real
+`…smoketest` domain, deleted afterwards), hence the separate bundle id.
+Launching the binary directly rather than through `open` shows no `menu bar 2`
+in System Events even for the unmodified `main` build, so that is not a
+usable check.
 
 ### Manual — still to run (with a backup of `~/Library/Application Support/SideNote`)
 

@@ -71,12 +71,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The unit-test bundle is hosted by this app; skip event monitors then.
-    /// Either signal is enough: xcodebuild sets the configuration path in the
-    /// host's environment before `main`, even if XCTest is not loaded yet.
-    static var isRunningTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            || NSClassFromString("XCTestCase") != nil
-    }
+    /// Only the environment variable xcodebuild sets for a test host. Not
+    /// `NSClassFromString("XCTestCase")`: system frameworks load
+    /// XCTestSupport into a normal launch, so that check turned true partway
+    /// through and silently skipped `controller.start()`. Read once, so every
+    /// caller sees the same answer for the whole process.
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 }
 
 @main
