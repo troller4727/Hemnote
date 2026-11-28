@@ -4,6 +4,10 @@ A local-only, Mac-only notes utility. Move the pointer to a configured screen ed
 and a slim vertical rail of note tabs appears; click a tab and that note slides
 in from the same edge.
 
+<p align="center">
+  <img src="docs/images/sidenote.png" alt="SideNote: the tab rail on the left screen edge with a note card open, showing a Markdown checklist in live preview" width="480">
+</p>
+
 Everything stays on the Mac: no account, no server, no analytics, no AI or API
 dependency at runtime. SideNote requests no Accessibility, Input Monitoring, or
 Screen Recording permission.
