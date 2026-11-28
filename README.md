@@ -84,25 +84,25 @@ Existing `sidenote-attachment://` image links keep working unchanged.
 | Open a note | Click its colored tab; the editor takes keystrokes immediately |
 | Keep it open | Click the pin button in the editor toolbar |
 | Close it | `Escape`, click outside, or move the pointer away (unpinned only) |
-| New note | Menu bar → `새 노트` (⌘N), or `+` at the bottom of the rail |
+| New note | Menu bar → **New Note** (⌘N), or `+` at the bottom of the rail |
 | Reorder tabs | Drag a tab up or down in the rail |
 | Tab color | Editor toolbar → color dot |
 | Delete | Editor toolbar → trash, then confirm |
 
-Menu-bar commands: `새 노트`, `노트 열기`, `설정`, `Hemnote 종료`.
+Menu-bar commands: **New Note**, **Open Notes**, **Settings…**, **Quit Hemnote**.
 
-Settings (`설정`): `표시 위치` (왼쪽/오른쪽), trigger-zone width (2–16 pt),
-reveal delay, hide delay, panel width (280–600 pt), `로그인 시 실행`, and
-`언어` / Language. Changing the display side applies immediately, without
-relaunching.
+Settings: **Position** (Left/Right), **Trigger Width** (2–16 pt),
+**Reveal Delay**, **Hide Delay**, **Card Width** (280–600 pt), **Card Height**
+(200–700 pt), **Launch at Login**, and **Language**. Changing the position
+applies immediately, without relaunching.
 
-Language: `시스템 설정 따르기` / Follow System (default), `한국어`, or `English`.
-Follow System uses Korean when Korean is in the macOS preferred-language list
-ahead of English, and English otherwise. The switch applies immediately to the
-menu-bar menu, the settings window, the tabs, and the note card; no relaunch is
-needed. Every string lives in `Sources/Hemnote/Localizable.xcstrings`.
-Strings macOS draws itself (the Settings window title, the text field's
-context menu) keep following the system language.
+Language: **Follow System** (default), **Korean**, or **English**. Follow System
+uses Korean when Korean is in the macOS preferred-language list ahead of
+English, and English otherwise. The switch applies immediately to the menu-bar
+menu, the Settings window (including its title), the tabs, and the note card; no
+relaunch is needed. Every string lives in `Sources/Hemnote/Localizable.xcstrings`.
+Strings macOS draws itself, such as the text field's context menu, keep
+following the system language.
 
 ## Layout
 
