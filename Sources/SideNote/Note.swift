@@ -73,6 +73,11 @@ public final class Note {
     /// Short label for the vertical tab. Purely derived: the stored `title` is
     /// never shortened, so editing a note back to a long title restores it.
     public var tabTitle: String {
+        // The untitled placeholder has its own tab-sized wording: English
+        // "New Note" would elide to "New N…".
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return localized("note.untitledTab")
+        }
         let full = displayTitle
         guard full.count > Self.tabTitleLimit else { return full }
         return String(full.prefix(Self.tabTitleLimit - 1)) + "…"

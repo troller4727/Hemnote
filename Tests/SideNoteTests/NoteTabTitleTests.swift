@@ -16,6 +16,20 @@ final class NoteTabTitleTests: XCTestCase {
         XCTAssertEqual(Note(title: "").tabTitle, Note(title: "").displayTitle)
     }
 
+    /// The placeholder must read whole on the tab in every language, not elide.
+    func testTheUntitledTabLabelFitsInEveryLanguage() {
+        defer { Localizer.shared.language = .system }
+        for language in [AppLanguage.korean, .english] {
+            Localizer.shared.language = language
+            let label = Note(title: "").tabTitle
+            XCTAssertLessThanOrEqual(label.count, Note.tabTitleLimit, "\(language)")
+            XCTAssertFalse(label.hasSuffix("…"), "\(language)")
+        }
+        Localizer.shared.language = .english
+        XCTAssertEqual(Note(title: "").tabTitle, "Note")
+        XCTAssertEqual(Note(title: "").displayTitle, "New Note", "menus and tooltips keep the full placeholder")
+    }
+
     func testALongTitleIsElidedForTheTab() {
         let note = Note(title: "다음 분기 로드맵 초안")
         XCTAssertEqual(note.tabTitle.count, Note.tabTitleLimit)

@@ -1249,9 +1249,8 @@ re-render path the rest of the UI uses.
   neither Korean nor English is in the macOS language list.
 - **Strings macOS draws itself** (the Settings window title, text-field context
   menus) follow the system language, not this setting.
-- **An untitled tab in English reads `New N…`**: the upright tab holds six
-  characters, and `New Note` is eight. The full title is in the tooltip and the
-  accessibility label.
+- **An untitled tab in English reads `Note`** (superseded: it used to elide to
+  `New N…`). See "Untitled tab label" below.
 
 ### Manual acceptance checklist — new rows
 
@@ -1342,3 +1341,30 @@ manual.
 
 Rows 82 and 83 remain valid. Rows 86 and 87 also require keyboard focus. None
 of these were run, because the running app opens the real notes store.
+
+## Untitled tab label
+
+The upright tab stacks one character per 12 pt line in a 94 pt tab, so it holds
+six characters (`Note.tabTitleLimit`). English `New Note` is eight and elided
+to `New N…`. A layout change cannot fit eight upright characters, so the tab
+now has its own placeholder key, `note.untitledTab`: English `Note`, Korean
+`새 노트` (unchanged). Everywhere with room (editor header, tooltip,
+accessibility label, menus) still uses `note.untitled` / `New Note`. Real
+titles longer than six characters still elide with `…` on purpose.
+
+### Automated
+
+- `NoteTabTitleTests.testTheUntitledTabLabelFitsInEveryLanguage`: for Korean
+  and English, the untitled tab label fits `tabTitleLimit` and has no `…`;
+  English reads `Note` while `displayTitle` stays `New Note`.
+- `make generate`, `make build`, `make test` (540 tests, 1 skipped as before,
+  0 failures), `git diff --check`: pass.
+- Rendered `NoteTabView` offscreen (`ImageRenderer`, throwaway test, in-memory
+  store) for both languages: the English untitled tab reads `N o t e`, the
+  Korean one `새 노트`, and a long title elides as `Groce…`.
+
+### Manual acceptance checklist — new rows
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 82 | English untitled tab reads cleanly | **Not run — new** | Set English, create a note, leave the title empty: the tab reads `Note` with no `…`; hovering shows `New Note`. Switch to Korean: `새 노트`. |
