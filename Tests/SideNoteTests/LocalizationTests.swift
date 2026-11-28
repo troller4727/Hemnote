@@ -59,4 +59,12 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(MarkdownInsertion.heading.localizedTitle, "Heading")
         XCTAssertEqual(Note(title: "").displayTitle, "New Note")
     }
+
+    /// The Settings window title follows the app language, not the macOS one.
+    func testSettingsWindowTitleFollowsAppLanguage() {
+        Localizer.shared.language = .korean
+        XCTAssertEqual(localized("settings.windowTitle"), "SideNote 설정")
+        Localizer.shared.language = .english
+        XCTAssertEqual(localized("settings.windowTitle"), "SideNote Settings")
+    }
 }

@@ -83,13 +83,7 @@ struct MenuBarContent: View {
         // Not `SettingsLink`: it does not activate an accessory app, so the
         // window opened behind whatever app was frontmost.
         Button(localized("menu.settings")) {
-            NSApp.activate()
-            openSettings()
-            // The window exists only after `openSettings` returns; raise it on
-            // the next turn, which also covers one already open behind others.
-            Task { @MainActor in
-                SettingsWindow.find(in: NSApp.windows)?.makeKeyAndOrderFront(nil)
-            }
+            SettingsWindow.show(using: openSettings)
         }
         .accessibilityIdentifier("menu-settings")
 
@@ -112,4 +106,36 @@ enum SettingsWindow {
     static func find(in windows: [NSWindow]) -> NSWindow? {
         windows.first { $0.identifier?.rawValue == identifier }
     }
+
+    /// Opens Settings (or reuses the open window), activates SideNote and makes
+    /// the window key, so typing goes to it rather than the previous app.
+    @MainActor
+    static func show(using openSettings: OpenSettingsAction) {
+        activateIgnoringOtherApps()
+        openSettings()
+        // The window exists only after `openSettings` returns, and the menu is
+        // still closing; activate again and raise it on the next turn. This
+        // also covers a window already open behind other apps.
+        Task { @MainActor in
+            activateIgnoringOtherApps()
+            find(in: NSApp.windows)?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// Cooperative `NSApp.activate()` leaves the previous app frontmost when an
+    /// accessory app is activated from its menu-bar item: the window is drawn
+    /// on top but gets no keyboard focus. The deprecated forced activation
+    /// still takes focus; it is called through `ForcedActivation` so the
+    /// deprecation does not warn on every build.
+    @MainActor
+    private static func activateIgnoringOtherApps() {
+        (NSApp as ForcedActivation).activate(ignoringOtherApps: true)
+    }
 }
+
+@MainActor
+private protocol ForcedActivation {
+    func activate(ignoringOtherApps flag: Bool)
+}
+
+extension NSApplication: ForcedActivation {}

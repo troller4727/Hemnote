@@ -630,6 +630,23 @@
         }
       }
     },
+    "settings.windowTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SideNote Settings"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SideNote 설정"
+          }
+        }
+      }
+    },
     "side.left": {
       "extractionState": "manual",
       "localizations": {

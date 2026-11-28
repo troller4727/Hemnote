@@ -1292,3 +1292,53 @@ carries the Settings-scene identifier.
 | 83 | `설정` raises an already-open Settings window | **Not run — new** | Open Settings, click Safari so Settings goes behind it, then choose `설정` again. The same window comes to the front, and no second window opens. |
 
 These were not run, because the running app opens the real notes store.
+
+## Settings window: localized title and real keyboard focus
+
+Two follow-ups the owner found by hand on the installed build after the two
+sections above.
+
+1. With 언어 = English the title bar still said `SideNote 설정`. That is the
+   `Settings` scene's default title, which follows the macOS language, not the
+   app's.
+2. Menu bar → `설정` drew the Settings window above Safari, but Safari stayed
+   the frontmost process (System Events), so typing still went to Safari.
+   Cooperative `NSApp.activate()` does not take focus from the menu-bar item
+   of an accessory app.
+
+### Fix
+
+- `SettingsView` sets `.navigationTitle(localized("settings.windowTitle"))`
+  (`SideNote 설정` / `SideNote Settings`, new key in `Localizable.xcstrings`).
+  `Localizer` is observable, so the title changes as soon as the language
+  changes, while the window is open, and again when it opens. A scratch SwiftUI
+  app on this macOS confirmed that `.navigationTitle` on `Settings` content
+  sets the window title, updates it live, and overrides a title set from
+  AppKit.
+- `SettingsWindow.show(using:)` replaces the menu button's inline code. It
+  calls `NSApp.activate(ignoringOtherApps: true)` before `openSettings()`, and
+  again on the next main-actor turn just before `makeKeyAndOrderFront`. The
+  second call is needed because the window exists only then, and the menu is
+  still closing. A window that is already open is raised the same way. The
+  deprecated call goes through a private `@MainActor` protocol, so the build
+  stays free of warnings.
+
+### Proven automatically
+
+`LocalizationTests.testSettingsWindowTitleFollowsAppLanguage` checks that the
+title key reads `SideNote 설정` in Korean and `SideNote Settings` in English.
+`testEverySourceKeyIsInTheCatalog` and `testKoreanAndEnglishHaveTheSameKeys`
+cover the new key. Activation and focus need a real menu-bar click, so they are
+manual.
+
+### Manual acceptance checklist — new rows
+
+| # | Check | Status | How to verify |
+| --- | --- | --- | --- |
+| 84 | The title follows the app language when Settings opens | **Not run — new** | Set 언어 = English, close Settings, and reopen it: the title is `SideNote Settings`. Set 한국어 and reopen: `SideNote 설정`. Also try both with `시스템 설정 따르기`. |
+| 85 | The title follows the app language live | **Not run — new** | With Settings open, switch 언어 between 한국어 and English. The title bar changes at once, with no reopen. |
+| 86 | `설정` takes keyboard focus from another app | **Not run — new** | Make Safari frontmost and click its address bar. Click the menu-bar item, then `설정`. The Settings window comes to the front, SideNote is the frontmost process (`osascript -e 'tell application "System Events" to name of first process whose frontmost is true'`), and Tab or arrow keys act on Settings rather than Safari. |
+| 87 | `설정` focuses an already-open Settings window | **Not run — new** | Open Settings, click Safari, then choose `설정` again. The same window comes to the front with focus, and no second window opens. |
+
+Rows 82 and 83 remain valid. Rows 86 and 87 also require keyboard focus. None
+of these were run, because the running app opens the real notes store.
