@@ -12,6 +12,23 @@ final class AppEnvironment {
     let controller: HemnoteController
 
     private init() {
+        // The unit tests run inside this app. A test host must never migrate,
+        // open the owner's real store, write the real defaults domain, or touch
+        // the login item: it gets an in-memory store, a throwaway defaults
+        // suite, and a temporary attachment root. `TestHostIsolationTests`
+        // checks this.
+        if AppDelegate.isRunningTests {
+            settings = AppSettings(defaults: UserDefaults(suiteName: "io.github.troller4727.Hemnote.testhost") ?? .standard)
+            guard let memory = try? NoteStore(inMemory: true) else { fatalError("Hemnote could not open an in-memory store") }
+            store = memory
+            controller = HemnoteController(
+                settings: settings,
+                store: store,
+                attachments: NoteAttachmentStore(root: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("HemnoteTestHostAttachments", isDirectory: true))
+            )
+            return
+        }
         // Before `AppSettings` reads defaults and before SwiftData opens a file.
         let migration = LegacyMigration.run()
         settings = AppSettings()
@@ -30,7 +47,11 @@ final class AppEnvironment {
         }
         controller = HemnoteController(settings: settings, store: store, attachments: attachments)
         // The old app's login item does not carry over to a new bundle id.
-        if migration.settingsMigrated { controller.syncLaunchAtLogin() }
+        // Only an installed copy registers itself, so a build run from
+        // DerivedData never becomes the login item.
+        if migration.settingsMigrated, LegacyMigration.isInstalledApp(Bundle.main.bundleURL) {
+            controller.syncLaunchAtLogin()
+        }
     }
 }
 
@@ -50,8 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The unit-test bundle is hosted by this app; skip event monitors then.
+    /// Either signal is enough: xcodebuild sets the configuration path in the
+    /// host's environment before `main`, even if XCTest is not loaded yet.
     static var isRunningTests: Bool {
-        NSClassFromString("XCTestCase") != nil
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
     }
 }
 

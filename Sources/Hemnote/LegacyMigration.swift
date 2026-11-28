@@ -69,6 +69,14 @@ public enum LegacyMigration {
         return copied
     }
 
+    /// Whether `bundleURL` is an installed copy - directly in `/Applications`
+    /// or `~/Applications` - rather than a development build.
+    public static func isInstalledApp(_ bundleURL: URL) -> Bool {
+        let parent = bundleURL.standardizedFileURL.deletingLastPathComponent().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
+        return parent == "/Applications" || parent == home
+    }
+
     /// The real-machine entry point. Returns the folder notes should be read
     /// from: the Hemnote folder normally, or - if the copy failed - the legacy
     /// folder itself for this session, so a failed migration can never show an

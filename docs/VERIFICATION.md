@@ -1381,7 +1381,7 @@ and keep the names they ran under.
 | --- | --- |
 | `xcodegen generate` | Created `Hemnote.xcodeproj` |
 | `xcodebuild -project Hemnote.xcodeproj -scheme Hemnote -configuration Debug -destination 'platform=macOS' build` | `** BUILD SUCCEEDED **` |
-| `xcodebuild ... test` | 548 tests, 1 foreground-only AppKit test skipped, 0 failures |
+| `xcodebuild ... test` | 551 tests, 1 foreground-only AppKit test skipped, 0 failures; afterwards `~/Library/Application Support/Hemnote` does not exist and `defaults read io.github.troller4727.Hemnote` is empty |
 | `git diff --check` | Clean |
 
 `LegacyMigrationTests` (temporary directories and throwaway defaults suites,
@@ -1391,6 +1391,14 @@ no old folder; a copied SwiftData store opens with its notes and unrewritten
 `sidenote-attachment://` body; settings copied once and a later change
 survives; an already-configured domain is left alone; the old domain is read by
 name via `persistentDomain(forName:)`; no old domain is a no-op.
+
+`TestHostIsolationTests`: the unit tests are hosted by Hemnote.app, and when
+hosted (`XCTestConfigurationFilePath` set or XCTest loaded) the app skips the
+migration and uses an in-memory store, a `…testhost` defaults suite, and a
+temporary attachment root, so `make test` never copies the real SideNote
+folder, writes the real defaults domain, or touches the login item. Launch at
+login is re-registered after a migration only when the running bundle sits
+directly in `/Applications` or `~/Applications`, never from DerivedData.
 
 ### Manual — still to run (with a backup of `~/Library/Application Support/SideNote`)
 
