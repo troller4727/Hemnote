@@ -477,6 +477,23 @@
         }
       }
     },
+    "note.untitledTab": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 노트"
+          }
+        }
+      }
+    },
     "settings.cardHeight": {
       "extractionState": "manual",
       "localizations": {
